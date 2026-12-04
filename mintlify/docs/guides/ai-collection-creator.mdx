@@ -48,7 +48,7 @@ Use these as starting points, then iterate in chat.
 
 ### Model selector
 
-A dropdown at the top of the chat panel lets you pick the model used for the next turn. The default (`qwen/qwen3.6-27b`) and `openai/gpt-oss-120b` currently produce the best schema designs; smaller models are faster but may return simpler results.
+A dropdown at the top of the chat panel lets you pick the model used for the next turn. The default, `gpt-6-luna`, runs on OpenAI and is recommended for the best schema designs. The other models in the list, such as `qwen/qwen3.6-27b` and `openai/gpt-oss-120b`, run on Groq. Smaller models are faster but may return simpler results.
 
 Individual messages are limited to 2,000 characters. Longer inputs return a `400` error asking you to shorten the message.
 
@@ -91,19 +91,21 @@ A single AI Collection Creator session is capped at **20 iterations** (user + as
 
 ```
 403 Forbidden
-Session iteration limit reached (20/20). Add your Groq API key in Settings for unlimited usage.
+Session iteration limit reached (20/20). Add your OpenAI API key in Settings for unlimited usage.
 ```
+
+The message names Groq instead of OpenAI when the selected model runs on Groq.
 
 Chat transcripts are cached for 2 hours. Clicking **Reset chat** in the canvas panel clears the transcript, resets the iteration counter, and starts a fresh session.
 
 ### BYOK bypasses the iteration cap
 
-If you've configured a personal Groq API key at the developer or project level, the iteration cap **does not apply** — you can iterate as many turns as you like in a single session, subject only to Groq's own rate limits and billing on your key.
+If you've configured a personal API key for the selected model's provider at the developer or project level, the iteration cap **does not apply** — you can iterate as many turns as you like in a single session, subject only to the provider's own rate limits and billing on your key. Use an OpenAI key for `gpt-6-luna` and a Groq key for the Groq-hosted models.
 
 BYOK also removes the platform-key monthly AI session cap that applies to other AI features. See [BYOK for AI](/guides/ai-byok) for how to configure a key.
 
 ## Related
 
 - [Collections & Schemas](/concepts/collections-schemas) — field types, constraints, and the manual builder.
-- [BYOK for AI](/guides/ai-byok) — bring your own Groq key to bypass iteration and session caps.
+- [BYOK for AI](/guides/ai-byok) — bring your own Groq or OpenAI key to bypass iteration and session caps.
 - [Authentication](/guides/authentication) — how the reserved `users` collection is used.
