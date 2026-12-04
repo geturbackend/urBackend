@@ -7,7 +7,7 @@ from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
 from langchain_core.prompts import ChatPromptTemplate
 from config import settings
 from dependencies import verify_signature
-from services.byok import resolve_ai_client
+from services.byok import resolve_ai_client, is_openai_model
 
 router = APIRouter(prefix="/ai", tags=["ai"], dependencies=[Depends(verify_signature)])
 logger = logging.getLogger("routers.ai")
@@ -41,6 +41,12 @@ class Message(BaseModel):
     role: Literal["user", "assistant"]
     content: str
 
+class ArrayItem(BaseModel):
+    type: str = "String"
+    ref: str | None = None
+    fields: list["CollectionField"] | None = None
+
+
 class CollectionField(BaseModel):
     name: str
     type: str
@@ -48,7 +54,7 @@ class CollectionField(BaseModel):
     ref: str | None = None
     unique: bool = False
     default: Union[str, int, float, bool, None] = None
-    items: dict | None = None
+    items: ArrayItem | dict | None = None
     fields: list["CollectionField"] | None = None
 
     @model_validator(mode='after')
@@ -199,7 +205,10 @@ async def collection_creator(request: CollectionCreatorRequest, req: Request):
             model=request.model,
         )
 
-        structured_llm = llm.with_structured_output(CollectionCreatorResponse)
+        if is_openai_model(request.model):
+            structured_llm = llm.with_structured_output(CollectionCreatorResponse, method="function_calling")
+        else:
+            structured_llm = llm.with_structured_output(CollectionCreatorResponse)
 
         system_prompt = """You are a MongoDB schema designer for urBackend, a Backend-as-a-Service platform.
 
