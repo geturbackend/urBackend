@@ -24,7 +24,6 @@ def _build_llm(provider: str, api_key: str, model: str) -> ChatOpenAI | ChatGroq
         return ChatOpenAI(
             api_key=api_key,
             model=model,
-            temperature=0,
         )
     return ChatGroq(
         api_key=api_key,

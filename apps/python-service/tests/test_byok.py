@@ -164,7 +164,6 @@ async def test_openai_byok_key_decrypted_and_used():
         MockOpenAI.assert_called_once_with(
             api_key="sk-test-byok-key",
             model="gpt-6-luna",
-            temperature=0,
         )
 
 
@@ -187,6 +186,5 @@ async def test_openai_platform_key_used_under_limit(mock_redis):
         MockOpenAI.assert_called_once_with(
             api_key='sk-test-platform-key',
             model="gpt-6-luna",
-            temperature=0,
         )
 
