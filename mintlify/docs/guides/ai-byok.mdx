@@ -1,11 +1,18 @@
 ---
 title: "BYOK for AI"
-description: "Bring your own Groq API key for urBackend's AI features to bypass platform session limits."
+description: "Bring your own Groq or OpenAI API key for urBackend's AI features to bypass platform session limits and bill AI usage to your own account."
 ---
 
-urBackend's AI features (like the AI Query Builder) run on Groq. By default, requests use urBackend's platform key with a per-account monthly session cap. **Bring Your Own Key (BYOK) for AI** lets you configure a personal Groq API key so your AI requests use your key directly, with no urBackend-side session cap.
+urBackend's AI features run on two providers:
 
-You can configure a key at two levels:
+- **Groq** powers the AI Query Builder and the Groq-hosted models in the AI Collection Creator (for example `qwen/qwen3.6-27b` and `openai/gpt-oss-120b`).
+- **OpenAI** powers the `gpt-6-luna` model, the default in the AI Collection Creator.
+
+By default, requests use urBackend's platform key for that provider with a per-account monthly session cap. **Bring Your Own Key (BYOK) for AI** lets you configure a personal Groq API key, OpenAI API key, or both, so your AI requests use your key directly, with no urBackend-side session cap.
+
+urBackend picks the key that matches the provider of the model handling the request. A Groq key does not cover `gpt-6-luna`, and an OpenAI key does not cover Groq-hosted models.
+
+You can configure each key at two levels:
 
 - **Developer (account) level** — used by every project you own that does not have its own key.
 - **Project level** — used only for a single project. Overrides the developer-level key.
@@ -14,23 +21,23 @@ You can configure a key at two levels:
 
 - You are on the **Free plan** and want to use AI features without hitting the platform session cap. Free accounts must add a personal Groq key to keep using AI once the platform cap is reached.
 - You are on the **Pro plan** and have hit (or expect to hit) the 20 AI sessions per month platform cap.
-- You want to bill AI usage directly to your own Groq account and control your own model quota.
+- You want to bill AI usage directly to your own Groq or OpenAI account and control your own model quota.
 
 ## Resolution order
 
-For each AI request, urBackend picks the Groq key using this order:
+For each AI request, urBackend first determines the provider from the selected model, then picks the key for that provider using this order:
 
 1. **Project-level BYOK key** (if set on the project handling the request).
 2. **Developer-level BYOK key** (if set on your account).
 3. **urBackend platform key** — falls back to the shared platform key, subject to your plan's monthly session cap.
 
-If a BYOK key is used, no urBackend-side session cap applies. Groq's own rate limits and billing still apply to your key.
+If a BYOK key is used, no urBackend-side session cap applies. The provider's own rate limits and billing still apply to your key.
 
 ## Plan-tier behavior
 
 The AI Query Builder and the AI Collection Creator (Schema Design) each have their own monthly counter on the platform key:
 
-| Plan | Personal Groq key allowed? | Query Builder requests per month | Collection Creator schema designs per month |
+| Plan | Personal key allowed? | Query Builder requests per month | Collection Creator schema designs per month |
 | :--- | :--- | :--- | :--- |
 | Free | Yes | 5 | 1 |
 | Pro | Yes | 20 | 5 |
@@ -47,8 +54,14 @@ Once your plan's platform-key cap (monthly or per-session) is reached, further A
 2. Open **API Keys** and create a new key.
 3. Copy the key. Groq keys start with `gsk_`.
 
+## Get an OpenAI API key
+
+1. Sign in at [platform.openai.com](https://platform.openai.com).
+2. Open **API keys** and create a new secret key.
+3. Copy the key. OpenAI keys start with `sk-`.
+
 <Warning>
-  Treat your Groq key like any other secret. urBackend encrypts it at rest, but anyone with the raw key can bill your Groq account.
+  Treat your Groq and OpenAI keys like any other secret. urBackend encrypts them at rest, but anyone with a raw key can bill your provider account.
 </Warning>
 
 ## Set a developer-level key
@@ -57,25 +70,27 @@ Use this when you want a single key to cover every project on your account.
 
 1. Open the urBackend dashboard and go to **Settings**.
 2. Find the **AI Integration (BYOK)** section.
-3. Paste your Groq API key (must start with `gsk_`) into **Groq API Key**.
-4. Click **Save Key**.
+3. Paste your key into the matching field:
+   - **Groq API Key**: your Groq key (must start with `gsk_`).
+   - **OpenAI API Key (for gpt-6-luna)**: your OpenAI key (must start with `sk-`).
+4. Click **Save Key** next to that field.
 
-Once saved, the field shows a masked placeholder (`gsk_••••••••`) and a **Configured** badge. The raw key is never returned by the API after it is stored.
+Once saved, the field shows a masked placeholder (`gsk_••••••••` or `sk-••••••••`) and a **Configured** badge. The raw key is never returned by the API after it is stored.
 
-To remove the key, click **Clear**. Your account will fall back to the platform key (subject to the monthly session cap).
+To remove a key, click **Clear** next to it. Requests for that provider fall back to the platform key (subject to the monthly session cap). Clearing one key does not affect the other.
 
 ## Set a project-level key
 
-Use this when a single project needs its own key — for example, when it belongs to a different Groq billing account, or when only that project should have unlimited AI usage.
+Use this when a single project needs its own key — for example, when it belongs to a different Groq or OpenAI billing account, or when only that project should have unlimited AI usage.
 
 1. Open the project in the dashboard.
 2. Go to **Settings → Integrations**.
-3. In the **AI Services** section, find **Groq API (BYOK)**.
-4. Paste your Groq API key and click **Save Key**.
+3. In the **AI Services** section, find **Groq API (BYOK)** or **OpenAI API (BYOK)**.
+4. Paste your API key and click **Save Key**.
 
-A project-level key overrides the developer-level key for that project only. Other projects on the same account continue to use the developer-level key (or the platform key, if none is set).
+A project-level key overrides the developer-level key for the same provider, for that project only. Other projects on the same account continue to use the developer-level key (or the platform key, if none is set).
 
-To remove the key, click **Clear** on the project's AI Services card.
+To remove a key, click **Clear** on its card in the project's AI Services section.
 
 ## API
 
@@ -85,16 +100,22 @@ You can also manage BYOK keys programmatically.
 
 **Endpoint:** `PUT /api/user/me/byok`
 
-Requires a logged-in dashboard session.
+Requires a logged-in dashboard session. Send `groqKey`, `openaiKey`, or both. A field you omit is left unchanged. Pass `null` to clear that key. A request with neither field returns `400`.
 
 ```bash
-# Save a key
+# Save a Groq key
 curl -X PUT "https://platform-api.urbackend.in/api/user/me/byok" \
   -H "Content-Type: application/json" \
   -H "Cookie: <your-session-cookie>" \
   -d '{"groqKey": "gsk_..."}'
 
-# Clear the key
+# Save an OpenAI key
+curl -X PUT "https://platform-api.urbackend.in/api/user/me/byok" \
+  -H "Content-Type: application/json" \
+  -H "Cookie: <your-session-cookie>" \
+  -d '{"openaiKey": "sk-..."}'
+
+# Clear the Groq key
 curl -X PUT "https://platform-api.urbackend.in/api/user/me/byok" \
   -H "Content-Type: application/json" \
   -H "Cookie: <your-session-cookie>" \
@@ -106,7 +127,7 @@ curl -X PUT "https://platform-api.urbackend.in/api/user/me/byok" \
 ```json
 {
   "success": true,
-  "data": { "hasGroqKey": true },
+  "data": { "hasGroqKey": true, "hasOpenaiKey": false },
   "message": "BYOK key saved successfully"
 }
 ```
@@ -124,21 +145,24 @@ curl -X PUT "https://platform-api.urbackend.in/api/projects/PROJECT_ID/byok" \
   -d '{"groqKey": "gsk_..."}'
 ```
 
-Pass `"groqKey": null` to clear the project's key.
+The body accepts the same `groqKey` and `openaiKey` fields as the developer-level endpoint. Pass `null` for a field to clear that key on the project. The response data includes `hasGroqKey` and `hasOpenaiKey`.
 
 ### Validation and errors
 
 | Condition | Status | Detail |
 | :--- | :--- | :--- |
-| Key does not start with `gsk_`, or is longer than 200 characters | `400` | `Invalid Groq API key format. Key must start with 'gsk_'.` |
+| Neither `groqKey` nor `openaiKey` is in the body | `400` | `Provide groqKey or openaiKey to update` |
+| Groq key does not start with `gsk_`, or is longer than 200 characters | `400` | `Invalid Groq API key format. Key must start with 'gsk_'.` |
+| OpenAI key does not start with `sk-`, or is longer than 300 characters | `400` | `Invalid OpenAI API key format. Key must start with 'sk-'.` |
 | Project ID is not a valid ObjectId | `400` | `Invalid project ID` |
 | Project not found or caller is not an admin | `404` | `Project not found or access denied` |
 | Groq rejects the key at request time | `401` | `Invalid BYOK Groq key provided` |
+| OpenAI rejects the key at request time | `401` | `Invalid BYOK OpenAI key provided` |
 
 ## How the key is stored
 
 - Keys are encrypted at rest with AES-256-GCM before being written to the database.
-- The dashboard and API never return the raw key. Responses only include a `hasGroqKey` boolean.
+- The dashboard and API never return the raw key. Responses only include `hasGroqKey` and `hasOpenaiKey` booleans.
 - When an AI request runs, urBackend decrypts the key in memory, re-encrypts it for transit to the internal AI service, and never logs it.
 
 ## Related
