@@ -179,12 +179,17 @@ const sanitizeProjectResponse = (projectObj) => {
     Object.keys(resendConfig).length > 0;
   delete projectObj.resendApiKey;
 
-  // BYOK AI key — expose boolean, strip encrypted payload
+  // BYOK AI keys — expose booleans, strip encrypted payload
   const byokConfig = projectObj.byok?.groqKey;
   projectObj.hasGroqKey =
     byokConfig != null &&
     typeof byokConfig === "object" &&
     !!byokConfig.encrypted;
+  const openaiByokConfig = projectObj.byok?.openaiKey;
+  projectObj.hasOpenaiKey =
+    openaiByokConfig != null &&
+    typeof openaiByokConfig === "object" &&
+    !!openaiByokConfig.encrypted;
   delete projectObj.byok;
 
   projectObj.authProviders = sanitizeAuthProviders(projectObj.authProviders);
@@ -511,7 +516,10 @@ module.exports.getSingleProject = async (req, res) => {
           "+resendApiKey.tag " +
           "+byok.groqKey.encrypted " +
           "+byok.groqKey.iv " +
-          "+byok.groqKey.tag",
+          "+byok.groqKey.tag " +
+          "+byok.openaiKey.encrypted " +
+          "+byok.openaiKey.iv " +
+          "+byok.openaiKey.tag",
       );
       if (!project) return res.status(404).json({ success: false, data: {}, message: "Project not found." });
       projectObj = project.toObject();
@@ -1708,7 +1716,7 @@ module.exports.listFiles = async (req, res) => {
     console.error(err);
     res.status(500).json({
       error: "Something Went Wrong",
-      try: "Try checking docs or contact support - urbackend@bitbros.in",
+      try: "Try checking docs or contact support - yash@urbackend.in",
     });
   }
 };
@@ -3586,7 +3594,11 @@ module.exports.removeMember = async (req, res, next) => {
 module.exports.updateProjectByok = async (req, res, next) => {
   try {
     const { projectId } = req.params;
-    const { groqKey } = req.body;
+    const { groqKey, openaiKey } = req.body;
+
+    if (groqKey === undefined && openaiKey === undefined) {
+      return next(new AppError(400, "Provide groqKey or openaiKey to update"));
+    }
 
     const mongoose = require('mongoose');
     if (!mongoose.Types.ObjectId.isValid(projectId)) {
@@ -3602,46 +3614,66 @@ module.exports.updateProjectByok = async (req, res, next) => {
       return next(new AppError(404, "Project not found or access denied"));
     }
 
-    // Clearing the key should always be allowed (even if plan downgraded)
-    if (groqKey === null) {
-      await Project.findByIdAndUpdate(projectId, { $set: { 'byok.groqKey': null } });
-      await deleteProjectById(projectId);
-      return res.json({
-        success: true,
-        data: { hasGroqKey: false },
-        message: "Project BYOK key cleared"
-      });
+    const isSettingKey = (groqKey !== undefined && groqKey !== null) || (openaiKey !== undefined && openaiKey !== null);
+    if (isSettingKey) {
+      // Enforce plan gate for saving a key (supports enterprise customLimits overrides)
+      const { resolveEffectivePlan, getPlanLimits } = require('@urbackend/common');
+      const effectivePlan = resolveEffectivePlan(req.developer || req.user);
+      const limits = getPlanLimits({ plan: effectivePlan, customLimits: projectCheck.customLimits || null });
+      if (!limits.aiByokEnabled) {
+        return next(new AppError(403, 'Bring Your Own AI Key is a Pro feature. Please upgrade to continue.'));
+      }
     }
 
-    // Enforce plan gate for saving a key (supports enterprise customLimits overrides)
-    const { resolveEffectivePlan, getPlanLimits } = require('@urbackend/common');
-    const effectivePlan = resolveEffectivePlan(req.developer || req.user);
-    const limits = getPlanLimits({ plan: effectivePlan, customLimits: projectCheck.customLimits || null });
-    if (!limits.aiByokEnabled) {
-      return next(new AppError(403, 'Bring Your Own AI Key (Groq) is a Pro feature. Please upgrade to continue.'));
-    }
-    if (typeof groqKey !== 'string' || !groqKey.startsWith('gsk_') || groqKey.length > 200) {
-      return next(new AppError(400, "Invalid Groq API key format. Key must start with 'gsk_'."));
-    }
+    const updateFields = {};
 
-    const encryptedKey = encrypt(groqKey);
-
-    await Project.findByIdAndUpdate(projectId, {
-      $set: {
-        'byok.groqKey': {
+    if (groqKey !== undefined) {
+      if (groqKey === null) {
+        updateFields['byok.groqKey'] = null;
+      } else {
+        if (typeof groqKey !== 'string' || !groqKey.startsWith('gsk_') || groqKey.length > 200) {
+          return next(new AppError(400, "Invalid Groq API key format. Key must start with 'gsk_'."));
+        }
+        const encryptedKey = encrypt(groqKey);
+        updateFields['byok.groqKey'] = {
           encrypted: encryptedKey.encrypted,
           iv: encryptedKey.iv,
           tag: encryptedKey.tag
-        }
+        };
       }
-    });
+    }
+
+    if (openaiKey !== undefined) {
+      if (openaiKey === null) {
+        updateFields['byok.openaiKey'] = null;
+      } else {
+        if (typeof openaiKey !== 'string' || !openaiKey.startsWith('sk-') || openaiKey.length > 300) {
+          return next(new AppError(400, "Invalid OpenAI API key format. Key must start with 'sk-'."));
+        }
+        const encryptedKey = encrypt(openaiKey);
+        updateFields['byok.openaiKey'] = {
+          encrypted: encryptedKey.encrypted,
+          iv: encryptedKey.iv,
+          tag: encryptedKey.tag
+        };
+      }
+    }
+
+    const updated = await Project.findByIdAndUpdate(
+      projectId,
+      { $set: updateFields },
+      { new: true }
+    ).select('+byok.groqKey.encrypted +byok.openaiKey.encrypted');
 
     await deleteProjectById(projectId);
 
     return res.json({
       success: true,
-      data: { hasGroqKey: true },
-      message: "Project BYOK key saved successfully"
+      data: {
+        hasGroqKey: updated ? !!(updated.byok?.groqKey?.encrypted) : (groqKey !== undefined ? groqKey !== null : undefined),
+        hasOpenaiKey: updated ? !!(updated.byok?.openaiKey?.encrypted) : (openaiKey !== undefined ? openaiKey !== null : undefined),
+      },
+      message: isSettingKey ? "Project BYOK key saved successfully" : "Project BYOK key cleared"
     });
   } catch (err) {
     if (err instanceof AppError) return next(err);

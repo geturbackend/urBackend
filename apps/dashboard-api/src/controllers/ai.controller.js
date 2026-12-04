@@ -6,6 +6,40 @@ const redis = require('@urbackend/common/src/config/redis');
 const { decrypt } = require('@urbackend/common/src/utils/encryption');
 const { encryptForTransit } = require('../utils/transitEncryption');
 
+const BYOK_SELECT_FIELDS = '+byok.groqKey.encrypted +byok.groqKey.iv +byok.groqKey.tag +byok.openaiKey.encrypted +byok.openaiKey.iv +byok.openaiKey.tag';
+
+function resolveHierarchicalKey(project, dev, keyName, contextLabel, projectId, developerId) {
+    let resolved = null;
+    if (project.byok?.[keyName]?.encrypted) {
+        resolved = decrypt(project.byok[keyName]);
+        if (!resolved) {
+            console.warn(`[${contextLabel}] Project-level BYOK ${keyName} decryption failed for project ${projectId}`);
+        }
+    }
+    if (!resolved && dev?.byok?.[keyName]?.encrypted) {
+        resolved = decrypt(dev.byok[keyName]);
+        if (!resolved) {
+            console.warn(`[${contextLabel}] Developer-level BYOK ${keyName} decryption failed for developer ${developerId}`);
+        }
+    }
+    return resolved;
+}
+
+function resolveEncryptedByok(project, dev, contextLabel, projectId, developerId) {
+    const resolvedGroqKey = resolveHierarchicalKey(project, dev, 'groqKey', contextLabel, projectId, developerId);
+    const resolvedOpenaiKey = resolveHierarchicalKey(project, dev, 'openaiKey', contextLabel, projectId, developerId);
+
+    const payload = {};
+    if (resolvedGroqKey) payload.groqKey = encryptForTransit(resolvedGroqKey);
+    if (resolvedOpenaiKey) payload.openaiKey = encryptForTransit(resolvedOpenaiKey);
+
+    return {
+        encryptedByok: Object.keys(payload).length > 0 ? payload : null,
+        hasGroqKey: !!resolvedGroqKey,
+        hasOpenaiKey: !!resolvedOpenaiKey,
+    };
+}
+
 /**
  * Controller to handle AI Query Builder requests.
  */
@@ -40,7 +74,7 @@ const queryBuilder = async (req, res, next) => {
         const project = await Project.findOne({
             _id: projectId,
             ...getProjectAccessQuery(req.user._id)
-        }).select('+byok.groqKey.encrypted +byok.groqKey.iv +byok.groqKey.tag');
+        }).select(BYOK_SELECT_FIELDS);
 
         if (!project) {
             throw new AppError(404, "Project not found or access denied");
@@ -77,29 +111,14 @@ const queryBuilder = async (req, res, next) => {
         );
 
         // ── Hierarchical BYOK Resolution ──
-        let resolvedKey = null;
-
-        // 1. Check project-level BYOK
-        if (project.byok?.groqKey?.encrypted) {
-            resolvedKey = decrypt(project.byok.groqKey);
-            if (!resolvedKey) {
-                console.warn(`[QueryBuilder] Project-level BYOK key decryption failed for project ${projectId}`);
-            }
-        }
-
-        // 2. Fallback to developer-level BYOK
         const dev = await Developer.findById(req.user._id).select('+byok');
-        if (!resolvedKey && dev?.byok?.groqKey?.encrypted) {
-            resolvedKey = decrypt(dev.byok.groqKey);
-            if (!resolvedKey) {
-                console.warn(`[QueryBuilder] Developer-level BYOK key decryption failed for developer ${req.user._id}`);
-            }
-        }
-
-        // 3. Encrypt for secure transit to Python
-        const encryptedByok = resolvedKey
-            ? { groqKey: encryptForTransit(resolvedKey) }
-            : null;
+        const { encryptedByok } = resolveEncryptedByok(
+            project,
+            dev,
+            'QueryBuilder',
+            projectId,
+            req.user._id
+        );
 
         // Resolve effective plan dynamically based on DB (handling subscription expiry safely)
         const effectivePlan = dev ? resolveEffectivePlan(dev) : 'free';
@@ -187,7 +206,7 @@ const collectionCreator = async (req, res, next) => {
         const project = await Project.findOne({
             _id: projectId,
             ...getProjectAccessQuery(req.user._id)
-        }).select('+byok.groqKey.encrypted +byok.groqKey.iv +byok.groqKey.tag');
+        }).select(BYOK_SELECT_FIELDS);
 
         if (!project) {
             throw new AppError(404, "Project not found or access denied");
@@ -205,30 +224,25 @@ const collectionCreator = async (req, res, next) => {
         }
 
         // 3. BYOK resolution
-        let resolvedKey = null;
-        if (project.byok?.groqKey?.encrypted) {
-            resolvedKey = decrypt(project.byok.groqKey);
-            if (!resolvedKey) {
-                console.warn(`[CollectionCreator] Project-level BYOK key decryption failed for project ${projectId}`);
-            }
-        }
+        const selectedModel = model || 'gpt-6-luna';
+        const isOpenAiModel = selectedModel === 'gpt-6-luna' || (selectedModel.startsWith('gpt-') && !selectedModel.includes('/'));
 
         const dev = await Developer.findById(req.user._id).select('+byok +plan +trialEndsAt +subscriptionId');
-        if (!resolvedKey && dev?.byok?.groqKey?.encrypted) {
-            resolvedKey = decrypt(dev.byok.groqKey);
-            if (!resolvedKey) {
-                console.warn(`[CollectionCreator] Developer-level BYOK key decryption failed for developer ${req.user._id}`);
-            }
-        }
-
-        const encryptedByok = resolvedKey ? { groqKey: encryptForTransit(resolvedKey) } : null;
-        hasByok = !!encryptedByok;
+        const { encryptedByok, hasGroqKey, hasOpenaiKey } = resolveEncryptedByok(
+            project,
+            dev,
+            'CollectionCreator',
+            projectId,
+            req.user._id
+        );
+        hasByok = isOpenAiModel ? hasOpenaiKey : hasGroqKey;
 
         const PLATFORM_ITERATION_LIMIT = 20;
         let iterations = Math.floor(session.messages.length / 2);
 
         if (!hasByok && iterations >= PLATFORM_ITERATION_LIMIT) {
-            throw new AppError(403, `Session iteration limit reached (${PLATFORM_ITERATION_LIMIT}/${PLATFORM_ITERATION_LIMIT}). Add your Groq API key in Settings for unlimited usage.`);
+            const keyLabel = isOpenAiModel ? 'OpenAI' : 'Groq';
+            throw new AppError(403, `Session iteration limit reached (${PLATFORM_ITERATION_LIMIT}/${PLATFORM_ITERATION_LIMIT}). Add your ${keyLabel} API key in Settings for unlimited usage.`);
         }
 
         // 5. Update session
@@ -246,7 +260,7 @@ const collectionCreator = async (req, res, next) => {
             developer_id: req.user._id.toString(),
             plan: effectivePlan,
             encrypted_byok: encryptedByok,
-            model: model || 'qwen/qwen3.6-27b'
+            model: selectedModel
         });
 
         const allowedTypes = new Set(['String', 'Number', 'Boolean', 'Date', 'Object', 'Array', 'Ref']);

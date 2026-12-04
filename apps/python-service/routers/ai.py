@@ -28,6 +28,7 @@ class EncryptedKeyPayload(BaseModel):
 
 class EncryptedByok(BaseModel):
     groqKey: EncryptedKeyPayload | None = None
+    openaiKey: EncryptedKeyPayload | None = None
 
 class QueryBuilderRequest(BaseModel):
     prompt: str
@@ -81,7 +82,7 @@ class CollectionCreatorRequest(BaseModel):
     developer_id: str
     plan: str = "free"
     encrypted_byok: EncryptedByok | None = None
-    model: str = "qwen/qwen3.6-27b"
+    model: str = "gpt-6-luna"
 
 class CollectionCreatorResponse(BaseModel):
     type: Literal["clarify", "schema", "complete"]

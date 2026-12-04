@@ -100,7 +100,8 @@ api.interceptors.response.use(
 
             const isVerificationGate = VERIFICATION_KEYWORDS.some((kw) => message.toLowerCase().includes(kw));
             const isPlanError = UPGRADE_KEYWORDS.some((kw) => message.toLowerCase().includes(kw));
-            const requiresByok = message.toLowerCase().includes('add your own groq key') || message.toLowerCase().includes('settings for unlimited');
+            const lowerMsg = message.toLowerCase();
+            const requiresByok = lowerMsg.includes('add your own') || lowerMsg.includes('settings for unlimited');
 
             if (isPlanError && !isVerificationGate && !requiresByok) {
                 toast.error("Plan limit reached. Please upgrade to continue.");

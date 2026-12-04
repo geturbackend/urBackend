@@ -113,6 +113,11 @@ const developerSchema = new mongoose.Schema({
                 iv:        { type: String, default: null },
                 encrypted: { type: String, default: null },
                 tag:       { type: String, default: null },
+            },
+            openaiKey: {
+                iv:        { type: String, default: null },
+                encrypted: { type: String, default: null },
+                tag:       { type: String, default: null },
             }
         }, { _id: false }),
         select: false,

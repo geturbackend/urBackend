@@ -1,6 +1,7 @@
 fastapi==0.110.1
 uvicorn[standard]==0.29.0
 langchain-groq==1.1.2
+langchain-openai==1.8.6
 langsmith==0.8.5
 pydantic==2.7.4
 pydantic-settings==2.2.1

@@ -13,6 +13,7 @@ if str(SERVICE_ROOT) not in sys.path:
 os.environ.setdefault("INTERNAL_SECRET", "a" * 32)
 os.environ.setdefault("INTERNAL_PAYLOAD_KEY", "a" * 64)
 os.environ.setdefault("GROQ_API_KEY", "gsk_test_platform_key")
+os.environ.setdefault("OPENAI_API_KEY", "sk-test-platform-key")
 
 from services.byok import resolve_ai_client, FREE_TIER_LIMIT, LUA_RATE_LIMIT
 from config import settings
@@ -140,5 +141,52 @@ async def test_first_use_sets_ttl(mock_redis):
             1,
             expected_key,
             2764800
+        )
+
+
+@pytest.mark.asyncio
+async def test_openai_byok_key_decrypted_and_used():
+    """When OpenAI BYOK key is provided for gpt-6-luna, ChatOpenAI should be used."""
+    encrypted_byok = {"openaiKey": {"iv": "aa", "encryptedData": "bb", "authTag": "cc"}}
+
+    with patch('services.byok.decrypt_transit', return_value="sk-test-byok-key") as mock_dec, \
+         patch('services.byok.ChatOpenAI') as MockOpenAI:
+        MockOpenAI.return_value = MagicMock()
+        await resolve_ai_client(
+            "dev123",
+            "free",
+            encrypted_byok,
+            feature="collection-creator",
+            model="gpt-6-luna",
+        )
+
+        mock_dec.assert_called_once_with(encrypted_byok["openaiKey"])
+        MockOpenAI.assert_called_once_with(
+            api_key="sk-test-byok-key",
+            model="gpt-6-luna",
+            temperature=0,
+        )
+
+
+@pytest.mark.asyncio
+async def test_openai_platform_key_used_under_limit(mock_redis):
+    """When no OpenAI BYOK key is provided, platform OPENAI_API_KEY should be used."""
+    mock_redis.eval = AsyncMock(return_value=[1, 100000])
+
+    with patch.object(settings, 'OPENAI_API_KEY', 'sk-test-platform-key'), \
+         patch('services.byok.ChatOpenAI') as MockOpenAI:
+        MockOpenAI.return_value = MagicMock()
+        await resolve_ai_client(
+            "dev123",
+            "free",
+            None,
+            feature="collection-creator",
+            model="gpt-6-luna",
+        )
+
+        MockOpenAI.assert_called_once_with(
+            api_key='sk-test-platform-key',
+            model="gpt-6-luna",
+            temperature=0,
         )
 

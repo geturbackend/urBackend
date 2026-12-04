@@ -28,6 +28,9 @@ export default function Settings() {
     const [groqKeyValue, setGroqKeyValue] = useState('');
     const [showGroqKey, setShowGroqKey] = useState(false);
     const [loadingByok, setLoadingByok] = useState(false);
+    const [openaiKeyValue, setOpenaiKeyValue] = useState('');
+    const [showOpenaiKey, setShowOpenaiKey] = useState(false);
+    const [loadingOpenaiByok, setLoadingOpenaiByok] = useState(false);
 
     // Handle Password Change
     const handlePasswordChange = async (e) => {
@@ -90,6 +93,30 @@ export default function Settings() {
             toast.error(err.response?.data?.message || err.response?.data?.error || "Failed to update BYOK settings");
         } finally {
             setLoadingByok(false);
+        }
+    };
+
+    const handleOpenaiByokUpdate = async (clear = false) => {
+        const payloadKey = clear ? null : openaiKeyValue.trim();
+        if (!clear && (!payloadKey || !payloadKey.startsWith('sk-'))) {
+            toast.error("Invalid OpenAI API key format. Key must start with 'sk-'.");
+            return;
+        }
+
+        setLoadingOpenaiByok(true);
+        try {
+            const res = await api.put('/api/user/me/byok', { openaiKey: payloadKey });
+            if (res.data?.success) {
+                updateUser((curr) => ({ ...curr, hasOpenaiKey: res.data.data.hasOpenaiKey }));
+                setOpenaiKeyValue('');
+                toast.success(clear ? "OpenAI BYOK key cleared." : "OpenAI BYOK key saved securely.");
+            } else {
+                toast.error(res.data?.message || "Failed to update OpenAI BYOK settings");
+            }
+        } catch (err) {
+            toast.error(err.response?.data?.message || err.response?.data?.error || "Failed to update OpenAI BYOK settings");
+        } finally {
+            setLoadingOpenaiByok(false);
         }
     };
 
@@ -258,16 +285,16 @@ if (pageLoading) return <SettingsSkeleton />;
 
                 <div style={{ maxWidth: '100%' }}>
                     <p style={{ color: 'var(--color-text-muted)', marginBottom: '1.5rem', fontSize: '0.9rem', lineHeight: '1.6' }}>
-                        Your Groq API key is encrypted at rest. When set, all your AI queries use your key directly.
+                        Your Groq and OpenAI API keys are encrypted at rest. When set, all matching AI queries use your key directly.
                     </p>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px', background: 'var(--color-bg-input)', borderRadius: '8px', border: '1px solid var(--color-border)', marginBottom: '1.5rem' }}>
                         <div>
                             <p style={{ fontSize: '0.9rem', fontWeight: 500, color: 'var(--color-text-main)', marginBottom: '4px' }}>Platform Quota</p>
-                            <p style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>{user?.hasGroqKey ? "You are using BYOK (Unlimited)." : "Free tier AI queries reset monthly."}</p>
+                            <p style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>{(user?.hasGroqKey || user?.hasOpenaiKey) ? "You are using BYOK (Unlimited for configured providers)." : "Free tier AI queries reset monthly."}</p>
                         </div>
                         <div style={{ textAlign: 'right' }}>
-                            <span style={{ fontSize: '1.1rem', fontWeight: 600, color: user?.hasGroqKey ? 'var(--color-primary)' : 'var(--color-text-main)' }}>
-                                {user?.hasGroqKey ? "Unlimited" : `${user?.aiUsage ?? 0} / ${user?.aiLimit ?? 20}`}
+                            <span style={{ fontSize: '1.1rem', fontWeight: 600, color: (user?.hasGroqKey || user?.hasOpenaiKey) ? 'var(--color-primary)' : 'var(--color-text-main)' }}>
+                                {(user?.hasGroqKey || user?.hasOpenaiKey) ? "Unlimited" : `${user?.aiUsage ?? 0} / ${user?.aiLimit ?? 20}`}
                             </span>
                         </div>
                     </div>
@@ -313,6 +340,55 @@ if (pageLoading) return <SettingsSkeleton />;
                                     onClick={() => handleByokUpdate(true)}
                                     className="btn" 
                                     disabled={loadingByok} 
+                                    style={{ padding: '0 20px', background: 'rgba(234, 84, 85, 0.1)', color: '#ea5455', border: '1px solid rgba(234, 84, 85, 0.2)' }}
+                                >
+                                    Clear
+                                </button>
+                            )}
+                        </div>
+                    </div>
+                    <div className="form-group" style={{ marginBottom: '0.5rem' }}>
+                        <label className="form-label" style={{ marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.9rem' }}>
+                            OpenAI API Key (for gpt-6-luna)
+                            {user?.hasOpenaiKey && (
+                                <span style={{ fontSize: '0.75rem', background: 'rgba(62, 207, 142, 0.1)', color: 'var(--color-primary)', padding: '2px 8px', borderRadius: '12px', fontWeight: 600 }}>
+                                    • Configured
+                                </span>
+                            )}
+                        </label>
+                        <div style={{ display: 'flex', gap: '12px' }}>
+                            <div style={{ position: 'relative', flex: 1 }}>
+                                <input
+                                    type={showOpenaiKey ? "text" : "password"}
+                                    className="input-field"
+                                    placeholder={user?.hasOpenaiKey ? "sk-••••••••••••••••" : "Enter your OpenAI API key"}
+                                    value={openaiKeyValue}
+                                    onChange={(e) => setOpenaiKeyValue(e.target.value)}
+                                    style={{ width: '100%', padding: '12px', paddingRight: '40px', background: 'var(--color-bg-input)', border: '1px solid var(--color-border)', borderRadius: '8px', color: 'var(--color-text-main)', fontFamily: 'monospace' }}
+                                />
+                                <button 
+                                    type="button" 
+                                    onClick={() => setShowOpenaiKey(!showOpenaiKey)}
+                                    aria-label={showOpenaiKey ? "Hide OpenAI API key" : "Show OpenAI API key"}
+                                    aria-pressed={showOpenaiKey}
+                                    style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: 'var(--color-text-muted)', cursor: 'pointer' }}
+                                >
+                                    {showOpenaiKey ? <EyeOff size={16} /> : <Eye size={16} />}
+                                </button>
+                            </div>
+                            <button 
+                                onClick={() => handleOpenaiByokUpdate(false)}
+                                className="btn btn-primary" 
+                                disabled={loadingOpenaiByok || !openaiKeyValue} 
+                                style={{ padding: '0 20px', whiteSpace: 'nowrap' }}
+                            >
+                                {loadingOpenaiByok ? 'Saving...' : 'Save Key'}
+                            </button>
+                            {user?.hasOpenaiKey && (
+                                <button 
+                                    onClick={() => handleOpenaiByokUpdate(true)}
+                                    className="btn" 
+                                    disabled={loadingOpenaiByok} 
                                     style={{ padding: '0 20px', background: 'rgba(234, 84, 85, 0.1)', color: '#ea5455', border: '1px solid rgba(234, 84, 85, 0.2)' }}
                                 >
                                     Clear

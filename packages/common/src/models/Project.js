@@ -166,6 +166,7 @@ const projectSchema = new mongoose.Schema(
     // BYOK — Bring Your Own Key for AI
     byok: {
         groqKey: { type: resourceConfigSchema, default: null },
+        openaiKey: { type: resourceConfigSchema, default: null },
     },
 
     // Team Members
