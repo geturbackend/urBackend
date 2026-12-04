@@ -13,6 +13,7 @@ const SUGGESTIONS = [
 ];
 
 const MODELS = [
+  'gpt-6-luna',
   'qwen/qwen3.6-27b',
   'openai/gpt-oss-120b',
   'openai/gpt-oss-20b',
@@ -113,7 +114,7 @@ export default function CollectionCreatorAgent({ projectId, onInsertAll }) {
       }, 2000);
       timersRef.current.push(timer);
     }
-  }, [inputValue, aiStatus, iterationsLeft, projectId]);
+  }, [inputValue, aiStatus, iterationsLeft, projectId, selectedModel]);
 
   const handleResetChat = async () => {
     if (aiStatus === 'loading') return;
@@ -225,7 +226,7 @@ export default function CollectionCreatorAgent({ projectId, onInsertAll }) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '8px', padding: '0 4px', fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
         <span>{used} of {limit} AI turns used <span style={{ marginLeft: '6px', letterSpacing: '0.1em' }}>{dots}</span></span>
-        {iterationsLeft === 0 && <span style={{ color: 'var(--color-danger)', fontWeight: 600 }}>Add Groq API key in Settings for unlimited</span>}
+        {iterationsLeft === 0 && <span style={{ color: 'var(--color-danger)', fontWeight: 600 }}>Add your API key in Settings for unlimited</span>}
       </div>
     );
   };
@@ -260,7 +261,7 @@ export default function CollectionCreatorAgent({ projectId, onInsertAll }) {
               </div>
             </div>
             <span className="text-[10px] text-[var(--color-text-muted)] italic mr-1">
-              Tip: use qwen/qwen3.6-27b or openai/gpt-oss-120b for best results
+              Tip: gpt-6-luna (OpenAI) is recommended for best schema results
             </span>
           </div>
         </div>
@@ -338,7 +339,7 @@ export default function CollectionCreatorAgent({ projectId, onInsertAll }) {
               onChange={(e) => setInputValue(e.target.value)}
               onKeyDown={handleKeyDown}
               disabled={aiStatus === 'loading' || (iterationsLeft === 0)}
-              placeholder={iterationsLeft === 0 ? "Turn limit reached. Add Groq key in Settings." : "Describe your app (e.g. e-commerce store, CRM)..."}
+              placeholder={iterationsLeft === 0 ? "Turn limit reached. Add API key in Settings." : "Describe your app (e.g. e-commerce store, CRM)..."}
               aria-label="Message the schema assistant"
               rows={1}
               className="w-full bg-transparent border-0 outline-none text-[var(--color-text-main)] text-sm leading-relaxed resize-none max-h-[110px] min-h-[26px] py-1.5 pl-2 pr-10 placeholder:text-[var(--color-text-muted)]"

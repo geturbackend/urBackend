@@ -5,12 +5,32 @@ import logging
 
 from fastapi import HTTPException
 from langchain_groq import ChatGroq
+from langchain_openai import ChatOpenAI
 
 from config import settings
 from dependencies import redis_client
 from services.transit_crypto import decrypt_transit
 
 logger = logging.getLogger("services.byok")
+
+
+def is_openai_model(model: str) -> bool:
+    """Return True if the model ID targets OpenAI's direct API rather than Groq."""
+    return model == "gpt-6-luna" or (model.startswith("gpt-") and "/" not in model)
+
+
+def _build_llm(provider: str, api_key: str, model: str) -> ChatOpenAI | ChatGroq:
+    if provider == "openai":
+        return ChatOpenAI(
+            api_key=api_key,
+            model=model,
+            temperature=0,
+        )
+    return ChatGroq(
+        api_key=api_key,
+        model_name=model,
+        temperature=0,
+    )
 
 FREE_TIER_LIMIT = 5
 PRO_TIER_LIMIT = 20
@@ -42,51 +62,40 @@ async def resolve_ai_client(
     feature: str = "query-builder",
     increment: bool = True,
     model: str = "qwen/qwen3.6-27b",
-) -> ChatGroq:
-    """Resolve the appropriate AI client based on BYOK and plan.
+) -> ChatOpenAI | ChatGroq:
+    """Resolve the appropriate AI client based on BYOK, model provider, and plan.
 
     Resolution order:
-        1. BYOK key present → decrypt, use developer's key, no rate limit
+        1. BYOK key present for the target provider → decrypt, use developer's key, no rate limit
         2. Pro plan, no BYOK → platform key, 20 sessions/month limit
         3. Free plan, no BYOK → platform key, 5 sessions/month limit
-
-    Args:
-        developer_id: The developer's MongoDB ObjectId string.
-        plan: The developer's plan ('free' or 'pro').
-        encrypted_byok: Transit-encrypted BYOK payload from Node, or None.
-        feature: The feature being used ("query-builder" or "collection-creator").
-        increment: Whether to increment the usage count.
-
-    Returns:
-        An initialized ChatGroq client.
-
-    Raises:
-        HTTPException: 401 if BYOK key is invalid, 403 if rate limited, 500 if no platform key.
     """
-    logger.info("Resolving AI client | feature=%s, dev_id=%s, plan=%s, has_byok=%s, increment=%s", feature, developer_id, plan, bool(encrypted_byok and encrypted_byok.get("groqKey")), increment)
+    provider = "openai" if is_openai_model(model) else "groq"
+    byok_field = "openaiKey" if provider == "openai" else "groqKey"
+    provider_label = "OpenAI" if provider == "openai" else "Groq"
+    platform_key = settings.OPENAI_API_KEY if provider == "openai" else settings.GROQ_API_KEY
+
+    has_byok = bool(encrypted_byok and encrypted_byok.get(byok_field))
+    logger.info("Resolving AI client | provider=%s, feature=%s, dev_id=%s, plan=%s, has_byok=%s, increment=%s", provider, feature, developer_id, plan, has_byok, increment)
 
     # ── 1. Try BYOK ──
-    if encrypted_byok and encrypted_byok.get("groqKey"):
-        logger.info("🔑 Attempting to decrypt BYOK Groq key for developer_id=%s...", developer_id)
+    if has_byok:
+        logger.info("🔑 Attempting to decrypt BYOK %s key for developer_id=%s...", provider_label, developer_id)
         try:
-            decrypted_key = decrypt_transit(encrypted_byok["groqKey"])
-            logger.info("✅ BYOK Groq key decrypted successfully. Initializing ChatGroq client (model=%s)...", model)
-            return ChatGroq(
-                api_key=decrypted_key,
-                model_name=model,
-                temperature=0,
-            )
+            decrypted_key = decrypt_transit(encrypted_byok[byok_field])
+            logger.info("✅ BYOK %s key decrypted successfully. Initializing client (model=%s)...", provider_label, model)
+            return _build_llm(provider, decrypted_key, model)
         except Exception as e:
             logger.warning("❌ BYOK decryption/init failed for developer_id=%s: %s", developer_id, e)
             if isinstance(e, ValueError) and "INTERNAL_PAYLOAD_KEY" in str(e):
                 raise HTTPException(status_code=500, detail=str(e)) from e
-            raise HTTPException(status_code=401, detail="Invalid BYOK Groq key provided") from e
+            raise HTTPException(status_code=401, detail=f"Invalid BYOK {provider_label} key provided") from e
 
     # ── 2. Platform key guard ──
-    if not settings.GROQ_API_KEY:
-        logger.error("❌ Platform AI key (GROQ_API_KEY) is not configured in settings")
+    if not platform_key:
+        logger.error("❌ Platform %s key is not configured in settings", provider_label)
         raise HTTPException(
-            status_code=500, detail="Platform AI key not configured"
+            status_code=500, detail=f"Platform {provider_label} key not configured"
         )
 
     # ── 3. Platform key atomic rate limit ──
@@ -107,17 +116,12 @@ async def resolve_ai_client(
     month = datetime.datetime.now(datetime.UTC).strftime("%Y-%m")
     key = f"{key_prefix}:{developer_id}:{month}"
 
-    logger.info("🏢 Using Platform Groq key. Checking Redis rate limit at '%s' (limit=%d/month, increment=%s)...", key, limit, increment)
+    logger.info("🏢 Using Platform %s key. Checking Redis rate limit at '%s' (limit=%d/month, increment=%s)...", provider_label, key, limit, increment)
 
     if increment:
         count, ttl = await redis_client.eval(LUA_RATE_LIMIT, 1, key, 32 * 86400)
     else:
         count, ttl = await redis_client.eval(LUA_CHECK_LIMIT, 1, key)
-        # If we are just checking, we still enforce the limit but don't increment.
-        # Actually, if count >= limit, we should block.
-        # Wait, if count == limit and we check, it's allowed.
-        # If count > limit, it's blocked.
-        # So we just use count.
 
     logger.info("📊 Monthly usage for developer_id=%s: %d/%d (TTL: %ds remaining in window)", developer_id, count, limit, ttl)
 
@@ -125,9 +129,9 @@ async def resolve_ai_client(
         tier_name = "Pro" if plan == "pro" else "Free"
         feature_name = "Schema Designs" if feature == "collection-creator" else "AI usages"
         upgrade_msg = (
-            "Add your own Groq key in Settings to get unlimited usage."
+            f"Add your own {provider_label} key in Settings to get unlimited usage."
             if plan == "pro"
-            else "Upgrade to Pro or add your own Groq key in Settings."
+            else f"Upgrade to Pro or add your own {provider_label} key in Settings."
         )
         logger.warning("🚫 Rate limit exceeded for developer_id=%s: %d > %d allowed in %s tier", developer_id, count, limit, tier_name)
         raise HTTPException(
@@ -136,10 +140,6 @@ async def resolve_ai_client(
         )
 
     # ── 4. Return platform client ──
-    logger.info("✅ Rate limit check passed for developer_id=%s. Initializing Platform ChatGroq client (model=%s)...", developer_id, model)
-    return ChatGroq(
-        api_key=settings.GROQ_API_KEY,
-        model_name=model,
-        temperature=0,
-    )
+    logger.info("✅ Rate limit check passed for developer_id=%s. Initializing Platform %s client (model=%s)...", developer_id, provider_label, model)
+    return _build_llm(provider, platform_key, model)
 

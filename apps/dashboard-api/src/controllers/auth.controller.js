@@ -650,11 +650,12 @@ module.exports.refreshToken = async (req, res, next) => {
 // GET ME
 module.exports.getMe = async (req, res, next) => {
     try {
-        const user = await Developer.findById(req.user._id).select("+byok.groqKey.encrypted");
+        const user = await Developer.findById(req.user._id).select("+byok.groqKey.encrypted +byok.openaiKey.encrypted");
         if (!user) return next(new AppError(404, "User not found"));
         const userData = typeof user.toObject === 'function' ? user.toObject() : { ...user };
         
         userData.hasGroqKey = !!(userData.byok?.groqKey?.encrypted);
+        userData.hasOpenaiKey = !!(userData.byok?.openaiKey?.encrypted);
         delete userData.byok;
         
         userData.onboarding = normalizeOnboarding(userData.onboarding);
@@ -698,37 +699,71 @@ const { encrypt, resolveEffectivePlan, getPlanLimits } = require("@urbackend/com
 
 module.exports.updateByok = async (req, res, next) => {
     try {
-        const { groqKey } = req.body;
+        const { groqKey, openaiKey } = req.body;
 
-        // Allow null to clear the key
-        if (groqKey === null) {
-            await Developer.findByIdAndUpdate(req.user._id, { $set: { byok: null } });
-            return new ApiResponse({ hasGroqKey: false }, "BYOK key cleared").send(res);
+        if (groqKey === undefined && openaiKey === undefined) {
+            throw new AppError(400, "Provide groqKey or openaiKey to update");
         }
 
-        const effectivePlan = resolveEffectivePlan(req.user);
-        const limits = getPlanLimits({ plan: effectivePlan });
-        if (!limits.aiByokEnabled) {
-            throw new AppError(403, "Bring Your Own AI Key (Groq) is a Pro feature. Please upgrade to continue.");
+        const isSettingKey = (groqKey !== undefined && groqKey !== null) || (openaiKey !== undefined && openaiKey !== null);
+        if (isSettingKey) {
+            const effectivePlan = resolveEffectivePlan(req.user);
+            const limits = getPlanLimits({ plan: effectivePlan });
+            if (!limits.aiByokEnabled) {
+                throw new AppError(403, "Bring Your Own AI Key is a Pro feature. Please upgrade to continue.");
+            }
         }
 
-        if (typeof groqKey !== 'string' || !groqKey.startsWith('gsk_') || groqKey.length > 200) {
-            throw new AppError(400, "Invalid Groq API key format. Key must start with 'gsk_'.");
-        }
+        const updateFields = {};
 
-        const encryptedKey = encrypt(groqKey);
-
-        await Developer.findByIdAndUpdate(req.user._id, {
-            $set: {
-                'byok.groqKey': {
+        if (groqKey !== undefined) {
+            if (groqKey === null) {
+                updateFields['byok.groqKey'] = null;
+            } else {
+                if (typeof groqKey !== 'string' || !groqKey.startsWith('gsk_') || groqKey.length > 200) {
+                    throw new AppError(400, "Invalid Groq API key format. Key must start with 'gsk_'.");
+                }
+                const encryptedKey = encrypt(groqKey);
+                updateFields['byok.groqKey'] = {
                     iv: encryptedKey.iv,
                     encrypted: encryptedKey.encrypted,
                     tag: encryptedKey.tag
-                }
+                };
             }
-        });
+        }
 
-        return new ApiResponse({ hasGroqKey: true }, "BYOK key saved successfully").send(res);
+        if (openaiKey !== undefined) {
+            if (openaiKey === null) {
+                updateFields['byok.openaiKey'] = null;
+            } else {
+                if (typeof openaiKey !== 'string' || !openaiKey.startsWith('sk-') || openaiKey.length > 300) {
+                    throw new AppError(400, "Invalid OpenAI API key format. Key must start with 'sk-'.");
+                }
+                const encryptedKey = encrypt(openaiKey);
+                updateFields['byok.openaiKey'] = {
+                    iv: encryptedKey.iv,
+                    encrypted: encryptedKey.encrypted,
+                    tag: encryptedKey.tag
+                };
+            }
+        }
+
+        const updated = await Developer.findByIdAndUpdate(
+            req.user._id,
+            { $set: updateFields },
+            { new: true }
+        ).select('+byok.groqKey.encrypted +byok.openaiKey.encrypted');
+
+        const responseData = {
+            hasGroqKey: updated ? !!(updated.byok?.groqKey?.encrypted) : (groqKey !== undefined ? groqKey !== null : undefined),
+            hasOpenaiKey: updated ? !!(updated.byok?.openaiKey?.encrypted) : (openaiKey !== undefined ? openaiKey !== null : undefined),
+        };
+
+        const msg = (groqKey === null && openaiKey === undefined) || (openaiKey === null && groqKey === undefined)
+            ? "BYOK key cleared"
+            : "BYOK key saved successfully";
+
+        return new ApiResponse(responseData, msg).send(res);
     } catch (err) {
         if (err instanceof AppError) return next(err);
         next(new AppError(500, "Internal server error during BYOK configuration"));

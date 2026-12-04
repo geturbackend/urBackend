@@ -101,6 +101,9 @@ export default function IntegrationsSettings({
     const [projectGroqKey, setProjectGroqKey] = useState('');
     const [showProjectGroqKey, setShowProjectGroqKey] = useState(false);
     const [savingProjectByok, setSavingProjectByok] = useState(false);
+    const [projectOpenaiKey, setProjectOpenaiKey] = useState('');
+    const [showProjectOpenaiKey, setShowProjectOpenaiKey] = useState(false);
+    const [savingProjectOpenaiByok, setSavingProjectOpenaiByok] = useState(false);
 
     const closeButtonRef = useRef(null);
 
@@ -140,6 +143,30 @@ export default function IntegrationsSettings({
             toast.error(err.response?.data?.message || err.response?.data?.error || "Failed to update project BYOK settings");
         } finally {
             setSavingProjectByok(false);
+        }
+    };
+
+    const handleProjectOpenaiByokUpdate = async (clear = false) => {
+        const payloadKey = clear ? null : projectOpenaiKey.trim();
+        if (!clear && (!payloadKey || !payloadKey.startsWith('sk-'))) {
+            toast.error("Invalid OpenAI API key format. Key must start with 'sk-'.");
+            return;
+        }
+
+        setSavingProjectOpenaiByok(true);
+        try {
+            const res = await api.put(`/api/projects/${projectId}/byok`, { openaiKey: payloadKey });
+            if (res.data?.success) {
+                onProjectUpdate();
+                setProjectOpenaiKey('');
+                toast.success(clear ? "Project OpenAI BYOK key cleared." : "Project OpenAI BYOK key saved securely.");
+            } else {
+                toast.error(res.data?.message || "Failed to update project OpenAI BYOK settings");
+            }
+        } catch (err) {
+            toast.error(err.response?.data?.message || err.response?.data?.error || "Failed to update project OpenAI BYOK settings");
+        } finally {
+            setSavingProjectOpenaiByok(false);
         }
     };
 
@@ -494,6 +521,69 @@ export default function IntegrationsSettings({
                                     style={{ height: '32px', fontSize: '0.75rem', padding: '0 14px' }}
                                 >
                                     {savingProjectByok ? "Saving..." : "Save Key"}
+                                </button>
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="glass-card" style={{ padding: '1.25rem', borderRadius: '12px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                <div style={{ width: '36px', height: '36px', borderRadius: '8px', background: 'rgba(62,207,142,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-primary)' }}>
+                                    <Cpu size={20} />
+                                </div>
+                                <div>
+                                    <h4 style={{ margin: 0, fontSize: '0.88rem', fontWeight: 600 }}>OpenAI API (BYOK)</h4>
+                                    <span style={{ fontSize: '0.7rem', color: project?.hasOpenaiKey ? '#22c55e' : 'var(--color-text-muted)' }}>
+                                        {project?.hasOpenaiKey ? '• Configured (Encrypted at rest)' : '• Not configured'}
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '12px' }}>
+                            <FormField label="OpenAI API Key (for gpt-6-luna)" hint="This key overrides your developer-level OpenAI key for this project only.">
+                                <div style={{ position: 'relative' }}>
+                                    <input
+                                        type={showProjectOpenaiKey ? "text" : "password"}
+                                        className="input-field"
+                                        placeholder={project?.hasOpenaiKey ? "sk-••••••••••••••••" : "Enter your OpenAI API key"}
+                                        value={projectOpenaiKey}
+                                        onChange={(e) => setProjectOpenaiKey(e.target.value)}
+                                        style={{ ...inputStyle, fontFamily: 'monospace', paddingRight: '40px' }}
+                                        disabled={isViewer}
+                                    />
+                                    <button 
+                                        type="button" 
+                                        onClick={() => setShowProjectOpenaiKey(!showProjectOpenaiKey)}
+                                        aria-label={showProjectOpenaiKey ? "Hide OpenAI API key" : "Show OpenAI API key"}
+                                        aria-pressed={showProjectOpenaiKey}
+                                        style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: 'var(--color-text-muted)', cursor: 'pointer' }}
+                                    >
+                                        {showProjectOpenaiKey ? <EyeOff size={16} /> : <Eye size={16} />}
+                                    </button>
+                                </div>
+                            </FormField>
+                        </div>
+                        {!isViewer && (
+                            <div style={{ marginTop: '12px', display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                                {project?.hasOpenaiKey && (
+                                    <button
+                                        onClick={() => handleProjectOpenaiByokUpdate(true)}
+                                        className="btn"
+                                        disabled={savingProjectOpenaiByok}
+                                        style={{ height: '32px', fontSize: '0.75rem', padding: '0 14px', background: 'rgba(234, 84, 85, 0.1)', color: '#ea5455', border: '1px solid rgba(234, 84, 85, 0.2)' }}
+                                    >
+                                        Clear
+                                    </button>
+                                )}
+                                <button
+                                    onClick={() => handleProjectOpenaiByokUpdate(false)}
+                                    className="btn btn-primary"
+                                    disabled={savingProjectOpenaiByok || !projectOpenaiKey}
+                                    style={{ height: '32px', fontSize: '0.75rem', padding: '0 14px' }}
+                                >
+                                    {savingProjectOpenaiByok ? "Saving..." : "Save Key"}
                                 </button>
                             </div>
                         )}
