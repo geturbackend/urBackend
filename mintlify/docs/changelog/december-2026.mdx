@@ -1,0 +1,18 @@
+---
+title: December 2026
+description: "What's new in urBackend: new features, improvements, and fixes."
+---
+
+<Update label="2026-12-07" description="Week of 2026-11-30 to 2026-12-06" tags={["Feature", "Improvement", "Fix"]}>
+## New features
+
+- **OpenAI models and OpenAI BYOK for AI features**: The AI Collection Creator now defaults to `gpt-6-luna`, an OpenAI model, while the Groq-hosted models stay available in the model selector. You can save a personal OpenAI API key (starting with `sk-`) next to your Groq key, at the account level in **Settings** or per project in **Settings → Integrations**. urBackend uses the key that matches the selected model's provider, and a personal key removes the platform session cap for that provider. See [BYOK for AI](/guides/ai-byok) and [AI Collection Creator](/guides/ai-collection-creator). (by [@yash-pouranik](https://github.com/yash-pouranik) in [`6e89a85`](https://github.com/geturbackend/urbackend/commit/6e89a85))
+
+## Improvements
+
+- **Project emails sent from `urbackend.in`**: Emails your project sends through urBackend's shared mail service, without your own Resend key, now come from an `apps.urbackend.in` address instead of the previous `bitbros.in` domain. See [Mail Platform](/guides/mail-platform). (by [@yash-pouranik](https://github.com/yash-pouranik) in [`16401c5`](https://github.com/geturbackend/urbackend/commit/16401c5))
+
+## Bug fixes
+
+- **Public signup toggle is enforced**: When you turn off **Allow Public Signups**, email and password signups now return `403 Forbidden`, and social logins can no longer create new users. Existing users can still log in. See [Disabling public signups](/guides/authentication#disabling-public-signups). (by [@yash-pouranik](https://github.com/yash-pouranik) in [`16401c5`](https://github.com/geturbackend/urbackend/commit/16401c5))
+</Update>
