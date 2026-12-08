@@ -1,7 +1,13 @@
 jest.mock("@urbackend/common", () => {
-  const actual = jest.requireActual("@urbackend/common");
+  const inputValidation = jest.requireActual("@urbackend/common/src/utils/input.validation");
+  const schemaConstants = jest.requireActual("@urbackend/common/src/utils/schema.constants");
+  const AppError = jest.requireActual("@urbackend/common/src/utils/AppError");
+  const ApiResponse = jest.requireActual("@urbackend/common/src/utils/ApiResponse");
   return {
-    ...actual,
+    ...inputValidation,
+    ...schemaConstants,
+    AppError,
+    ApiResponse,
     Project: {
       findById: jest.fn(),
     },
