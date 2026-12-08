@@ -11,7 +11,7 @@ A collection is a named container for JSON documents — conceptually equivalent
 /api/data/:collectionName
 ```
 
-**Collections must be created in the dashboard before you can write to them.** The API will reject requests to endpoints that do not correspond to a registered collection. Creating a collection registers it under your project and connects it to your MongoDB database.
+**Collections must be created before you can write to them.** Create them in the dashboard, or from your server with the [Create Schema](/api-reference/schemas/create) endpoint and your `sk_live` key. The API will reject requests to endpoints that do not correspond to a registered collection. Creating a collection registers it under your project and connects it to your MongoDB database.
 
 <Tip>
   Prefer designing a whole set of collections at once from a natural-language description? Use the [AI Collection Creator](/guides/ai-collection-creator) as an alternative to the manual field builder.
@@ -29,7 +29,7 @@ When you create a collection, you choose whether to define a schema.
 
 **Schema-enforced mode:** You define the fields, their types, and any constraints. The API validates every incoming document against the schema before saving. This prevents bad data and enables features like required fields and unique constraints.
 
-You can switch between modes and evolve your schema over time from the dashboard.
+You can switch between modes and evolve your schema over time from the dashboard. To manage schemas programmatically, use the [Schemas API](/api-reference/schemas/list) to list, update, and delete collection schemas and change their RLS settings.
 
 ## Supported field types
 
