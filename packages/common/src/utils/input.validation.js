@@ -160,6 +160,7 @@ const buildFieldSchemaZod = (depth = 1) => {
             "Object",
             "Ref",
           ]),
+          ref: z.string().trim().min(1).optional(),
           fields: z.lazy(() =>
             depth < MAX_FIELD_DEPTH
               ? z.array(buildFieldSchemaZod(depth + 1)).optional()
@@ -180,7 +181,15 @@ const buildFieldSchemaZod = (depth = 1) => {
           (!data.fields || data.fields.length === 0)
         )
           return false;
-        if (data.type === "Array" && !data.items) return false;
+        if (data.type === "Array") {
+          if (!data.items) return false;
+          if (
+            data.items.type === "Object" &&
+            (!data.items.fields || data.items.fields.length === 0)
+          )
+            return false;
+          if (data.items.type === "Ref" && !data.items.ref) return false;
+        }
         if (data.type === "Ref" && !data.ref) return false;
         if (
           depth >= MAX_FIELD_DEPTH &&
@@ -273,13 +282,47 @@ module.exports.syncSchemaPayload = z.object({
     ),
 });
 
-// SCHEMA - CREATE COLLECTION (API)
+// SCHEMA - CREATE / UPDATE COLLECTION (API)
+const normalizeTypeName = (type) =>
+  typeof type === "string"
+    ? type.charAt(0).toUpperCase() + type.slice(1).toLowerCase()
+    : "";
+
+const hasUniqueFieldNames = (fields = []) => {
+  if (!Array.isArray(fields)) return true;
+  const seen = new Set();
+  for (const field of fields) {
+    const fieldName = String(field?.name || "").trim();
+    if (seen.has(fieldName)) return false;
+    seen.add(fieldName);
+    if (Array.isArray(field?.fields) && !hasUniqueFieldNames(field.fields)) {
+      return false;
+    }
+    if (
+      Array.isArray(field?.items?.fields) &&
+      !hasUniqueFieldNames(field.items.fields)
+    ) {
+      return false;
+    }
+  }
+  return true;
+};
+
+const rlsConfigApiSchema = z.object({
+  enabled: z.boolean().optional(),
+  mode: z.enum(["public-read", "private", "owner-write-only"]).optional(),
+  ownerField: z.string().trim().min(1, "ownerField is required").max(64).optional(),
+  requireAuthForWrite: z.boolean().optional(),
+});
+
 const buildApiFieldSchemaZod = (depth = 1) => {
   const base = z
     .object({
       name: z
         .string()
+        .trim()
         .min(1, "Field name is required")
+        .max(64, "Field name is too long")
         .regex(/^(?!\$)(?!.*\.)\S+$/, {
           message:
             "Field name must not start with '$', contain '.', or include whitespace",
@@ -303,7 +346,7 @@ const buildApiFieldSchemaZod = (depth = 1) => {
       required: z.boolean().optional(),
       unique: z.boolean().optional(),
       default: z.any().optional(),
-      ref: z.string().optional(),
+      ref: z.string().trim().min(1).optional(),
       items: z
         .object({
           type: z.enum([
@@ -320,6 +363,7 @@ const buildApiFieldSchemaZod = (depth = 1) => {
             "Object",
             "Ref",
           ]),
+          ref: z.string().trim().min(1).optional(),
           fields: z.lazy(() =>
             depth < MAX_FIELD_DEPTH
               ? z.array(buildApiFieldSchemaZod(depth + 1)).optional()
@@ -335,23 +379,28 @@ const buildApiFieldSchemaZod = (depth = 1) => {
     })
     .refine(
       (data) => {
-        const normalType =
-          data.type.charAt(0).toUpperCase() + data.type.slice(1).toLowerCase();
+        const normalType = normalizeTypeName(data.type);
+        const itemType = data.items?.type ? normalizeTypeName(data.items.type) : "";
 
         if (
           normalType === "Object" &&
           (!data.fields || data.fields.length === 0)
         )
           return false;
-        if (normalType === "Array" && !data.items) return false;
+        if (normalType === "Array") {
+          if (!data.items) return false;
+          if (
+            itemType === "Object" &&
+            (!data.items.fields || data.items.fields.length === 0)
+          )
+            return false;
+          if (itemType === "Ref" && !data.items.ref) return false;
+        }
         if (normalType === "Ref" && !data.ref) return false;
         if (
           depth >= MAX_FIELD_DEPTH &&
           (normalType === "Object" ||
-            (normalType === "Array" &&
-              data.items?.type?.charAt(0).toUpperCase() +
-                data.items?.type?.slice(1).toLowerCase() ===
-                "Object"))
+            (normalType === "Array" && itemType === "Object"))
         )
           return false;
         if (data.unique === true) {
@@ -374,9 +423,7 @@ const buildApiFieldSchemaZod = (depth = 1) => {
         // Reject defaults for unsupported types
         if (field.default === undefined) return true;
 
-        const normalType =
-          field.type.charAt(0).toUpperCase() +
-          field.type.slice(1).toLowerCase();
+        const normalType = normalizeTypeName(field.type);
 
         const unsupported = ["Date", "Object", "Array", "Ref"];
         if (unsupported.includes(normalType)) return false;
@@ -384,7 +431,10 @@ const buildApiFieldSchemaZod = (depth = 1) => {
         // Type-match check
         if (normalType === "String" && typeof field.default !== "string")
           return false;
-        if (normalType === "Number" && typeof field.default !== "number")
+        if (
+          normalType === "Number" &&
+          (typeof field.default !== "number" || !Number.isFinite(field.default))
+        )
           return false;
         if (normalType === "Boolean" && typeof field.default !== "boolean")
           return false;
@@ -399,10 +449,36 @@ const buildApiFieldSchemaZod = (depth = 1) => {
   return base;
 };
 
+const apiFieldsArraySchema = z
+  .array(buildApiFieldSchemaZod(1))
+  .min(1, "At least one field is required")
+  .refine(hasUniqueFieldNames, {
+    message: "Duplicate field names are not allowed at the same level",
+  });
+
 module.exports.createSchemaApiKeySchema = z.object({
-  name: z.string().min(1, "Collection Name is required"),
-  fields: z.array(buildApiFieldSchemaZod(1)).optional(),
+  name: z
+    .string()
+    .trim()
+    .min(1, "Collection Name is required")
+    .max(64, "Collection name is too long")
+    .regex(
+      /^[a-zA-Z_][a-zA-Z0-9_-]*$/,
+      "Collection name must start with a letter or underscore and contain only alphanumeric characters, hyphens, or underscores",
+    ),
+  fields: apiFieldsArraySchema,
+  rls: rlsConfigApiSchema.optional(),
 });
+
+module.exports.updateSchemaApiKeySchema = z.object({
+  fields: apiFieldsArraySchema,
+  rls: rlsConfigApiSchema.optional(),
+});
+
+module.exports.updateSchemaRlsApiKeySchema = rlsConfigApiSchema.refine(
+  (data) => Object.keys(data).length > 0,
+  { message: "At least one RLS setting is required" },
+);
 
 module.exports.aggregateSchema = z.object({
   pipeline: z

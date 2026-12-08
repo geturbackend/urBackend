@@ -1,0 +1,70 @@
+---
+title: "Update Schema"
+description: "Update an existing collection's fields and optional RLS configuration."
+---
+
+## PUT `/api/schemas/:collectionName`
+
+Replaces the collection's field definitions (`model`), optionally updates `rls`, recompiles the Mongoose model, and creates any new unique indexes (rolling back automatically on failure).
+
+<Warning>
+  Requires your server-side `sk_live_…` secret key.
+</Warning>
+
+### Required header
+
+`x-api-key`: `sk_live_…`
+
+### Path parameters
+
+<ParamField path="collectionName" type="string" required>
+  The name of the existing collection to update.
+</ParamField>
+
+### Request body
+
+<ParamField body="fields" type="array" required>
+  Non-empty array of field definitions using the same validation rules as [Create Schema](/api-reference/schemas/create).
+</ParamField>
+
+<ParamField body="rls" type="object">
+  Optional RLS overrides (`enabled`, `mode`, `ownerField`, `requireAuthForWrite`). Existing RLS settings are preserved for omitted fields.
+</ParamField>
+
+### Code examples
+
+<CodeGroup>
+
+```javascript fetch
+const res = await fetch('https://api.urbackend.in/api/schemas/posts', {
+  method: 'PUT',
+  headers: {
+    'Content-Type': 'application/json',
+    'x-api-key': 'sk_live_YOUR_SECRET_KEY'
+  },
+  body: JSON.stringify({
+    fields: [
+      { name: 'title', type: 'String', required: true },
+      { name: 'slug', type: 'String', required: true, unique: true },
+      { name: 'views', type: 'Number', default: 0 }
+    ]
+  })
+});
+
+const { data } = await res.json();
+console.log(data.collection);
+```
+
+```bash cURL
+curl -X PUT https://api.urbackend.in/api/schemas/posts \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: sk_live_YOUR_SECRET_KEY" \
+  -d '{
+    "fields": [
+      { "name": "title", "type": "String", "required": true },
+      { "name": "views", "type": "Number", "default": 0 }
+    ]
+  }'
+```
+
+</CodeGroup>

@@ -81,6 +81,12 @@ On error, `success` is `false` and `data` is omitted or empty. The `message` fie
 | **Auth** | `POST` | `/api/userAuth/reset-password` | Reset password using OTP |
 | **Auth** | `PUT` | `/api/userAuth/update-profile` | Update the current user's profile |
 | **Auth** | `PUT` | `/api/userAuth/change-password` | Change the current user's password |
+| **Schemas** | `GET` | `/api/schemas` | List all collection schemas |
+| **Schemas** | `GET` | `/api/schemas/:collectionName` | Get a collection's schema and RLS config |
+| **Schemas** | `POST` | `/api/schemas` | Create a new collection schema (`sk_live`) |
+| **Schemas** | `PUT` | `/api/schemas/:collectionName` | Update a collection schema (`sk_live`) |
+| **Schemas** | `PATCH` | `/api/schemas/:collectionName/rls` | Update collection RLS settings (`sk_live`) |
+| **Schemas** | `DELETE` | `/api/schemas/:collectionName` | Delete a collection schema (`sk_live`) |
 | **Data** | `GET` | `/api/data/:collectionName` | List all documents in a collection |
 | **Data** | `GET` | `/api/data/:collectionName/:id` | Get a single document by ID |
 | **Data** | `POST` | `/api/data/:collectionName` | Insert a new document |

@@ -1,0 +1,106 @@
+---
+title: "Create Schema"
+description: "Create a new collection schema with typed fields, defaults, references, unique indexes, and RLS."
+---
+
+## POST `/api/schemas`
+
+Creates a new collection in your project, compiles its Mongoose schema, creates any top-level unique indexes, and attaches default (or custom) Row-Level Security settings.
+
+<Warning>
+  Requires your server-side `sk_live_…` secret key. Requests with `pk_live_…` are rejected with `403`.
+</Warning>
+
+### Required header
+
+`x-api-key`: `sk_live_…`
+
+### Request body
+
+<ParamField body="name" type="string" required>
+  Collection name (`1–64` characters, must start with a letter or underscore, and contain only `a-z`, `A-Z`, `0-9`, `-`, or `_`).
+</ParamField>
+
+<ParamField body="fields" type="array" required>
+  Non-empty array of field definitions. Duplicate field names at the same nesting level are rejected.
+</ParamField>
+
+<ParamField body="rls" type="object">
+  Optional Row-Level Security settings: `{ enabled?: boolean, mode?: "public-read" | "private", ownerField?: string, requireAuthForWrite?: boolean }`. Defaults to `{ enabled: false, mode: "public-read", ownerField: "userId" | "ownerId" | "_id", requireAuthForWrite: true }`.
+</ParamField>
+
+### Field definition object
+
+| Property | Type | Notes |
+| :--- | :--- | :--- |
+| `name` | `string` | Required, max 64 chars, cannot start with `$`, contain `.`, or have whitespace |
+| `type` | `string` | `String`, `Number`, `Boolean`, `Date`, `Object`, `Array`, or `Ref` (case-insensitive) |
+| `required` | `boolean` | Optional, defaults to `false` |
+| `unique` | `boolean` | Optional; only allowed on top-level `String`, `Number`, `Boolean`, or `Date` fields |
+| `default` | `string \| number \| boolean` | Optional; only for `String`, `Number`, `Boolean` when `required` is `false` |
+| `ref` | `string` | Required when `type` is `Ref` (target collection name, e.g., `"users"`) |
+| `items` | `object` | Required when `type` is `Array`: `{ type, ref?, fields? }` (`ref` required for `Array` of `Ref`, `fields` required for `Array` of `Object`) |
+| `fields` | `array` | Required (non-empty) when `type` is `Object` (max nesting depth: 3 levels) |
+
+<Note>
+  - **Users collection contract**: If `name` is `"users"`, `fields` must include required `String` fields `email` and `password` (`422` otherwise).
+  - **Plan limits**: Enforces your project's `maxCollections` quota (`403` when reached).
+  - **Unique index validation**: Returns `422` and rolls back if creating a unique index fails on existing data.
+</Note>
+
+### Code examples
+
+<CodeGroup>
+
+```javascript fetch
+const res = await fetch('https://api.urbackend.in/api/schemas', {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json',
+    'x-api-key': 'sk_live_YOUR_SECRET_KEY'
+  },
+  body: JSON.stringify({
+    name: 'assessments',
+    fields: [
+      { name: 'title', type: 'String', required: true },
+      { name: 'slug', type: 'String', required: true, unique: true },
+      { name: 'status', type: 'String', required: false, default: 'draft' },
+      { name: 'authorId', type: 'Ref', ref: 'users', required: true },
+      { name: 'reviewerIds', type: 'Array', items: { type: 'Ref', ref: 'users' } },
+      {
+        name: 'settings',
+        type: 'Object',
+        required: true,
+        fields: [
+          { name: 'shuffle_questions', type: 'Boolean', default: false },
+          { name: 'time_limit_minutes', type: 'Number', default: 30 }
+        ]
+      }
+    ],
+    rls: {
+      enabled: true,
+      mode: 'public-read',
+      ownerField: 'authorId'
+    }
+  })
+});
+
+const { data } = await res.json();
+console.log(data.collection);
+```
+
+```bash cURL
+curl -X POST https://api.urbackend.in/api/schemas \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: sk_live_YOUR_SECRET_KEY" \
+  -d '{
+    "name": "posts",
+    "fields": [
+      { "name": "title", "type": "String", "required": true },
+      { "name": "slug", "type": "String", "required": true, "unique": true },
+      { "name": "published", "type": "Boolean", "default": false }
+    ]
+  }'
+```
+
+</CodeGroup>

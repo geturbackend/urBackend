@@ -1,0 +1,71 @@
+---
+title: "Update Schema RLS"
+description: "Update Row-Level Security (RLS) settings for a collection."
+---
+
+## PATCH `/api/schemas/:collectionName/rls`
+
+Updates one or more Row-Level Security settings on an existing collection without modifying its fields.
+
+<Warning>
+  Requires your server-side `sk_live_…` secret key.
+</Warning>
+
+### Required header
+
+`x-api-key`: `sk_live_…`
+
+### Path parameters
+
+<ParamField path="collectionName" type="string" required>
+  The name of the collection whose RLS settings you want to update.
+</ParamField>
+
+### Request body
+
+<ParamField body="enabled" type="boolean">
+  Enable or disable RLS enforcement for `pk_live` requests.
+</ParamField>
+
+<ParamField body="mode" type="string">
+  Access mode: `"public-read"` or `"private"`.
+</ParamField>
+
+<ParamField body="ownerField" type="string">
+  Document field storing the owner's user ID (e.g., `"userId"`, `"ownerId"`).
+</ParamField>
+
+<ParamField body="requireAuthForWrite" type="boolean">
+  Whether writes require an authenticated user JWT.
+</ParamField>
+
+### Code examples
+
+<CodeGroup>
+
+```javascript fetch
+const res = await fetch('https://api.urbackend.in/api/schemas/posts/rls', {
+  method: 'PATCH',
+  headers: {
+    'Content-Type': 'application/json',
+    'x-api-key': 'sk_live_YOUR_SECRET_KEY'
+  },
+  body: JSON.stringify({
+    enabled: true,
+    mode: 'private',
+    ownerField: 'authorId'
+  })
+});
+
+const { data } = await res.json();
+console.log(data.collection.rls);
+```
+
+```bash cURL
+curl -X PATCH https://api.urbackend.in/api/schemas/posts/rls \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: sk_live_YOUR_SECRET_KEY" \
+  -d '{ "enabled": true, "mode": "private", "ownerField": "authorId" }'
+```
+
+</CodeGroup>

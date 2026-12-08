@@ -1,0 +1,45 @@
+---
+title: "Delete Schema"
+description: "Delete a collection schema and drop its underlying MongoDB collection."
+---
+
+## DELETE `/api/schemas/:collectionName`
+
+Permanently deletes the collection schema from the project, drops the underlying MongoDB collection, and clears the compiled model and project cache.
+
+<Warning>
+  Requires your server-side `sk_live_…` secret key. This action is irreversible and deletes all documents in the collection.
+</Warning>
+
+### Required header
+
+`x-api-key`: `sk_live_…`
+
+### Path parameters
+
+<ParamField path="collectionName" type="string" required>
+  The name of the collection to delete.
+</ParamField>
+
+### Code examples
+
+<CodeGroup>
+
+```javascript fetch
+const res = await fetch('https://api.urbackend.in/api/schemas/posts', {
+  method: 'DELETE',
+  headers: {
+    'x-api-key': 'sk_live_YOUR_SECRET_KEY'
+  }
+});
+
+const { data } = await res.json();
+console.log(data.deleted);
+```
+
+```bash cURL
+curl -X DELETE https://api.urbackend.in/api/schemas/posts \
+  -H "x-api-key: sk_live_YOUR_SECRET_KEY"
+```
+
+</CodeGroup>

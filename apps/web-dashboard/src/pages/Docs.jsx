@@ -190,6 +190,12 @@ console.log(data);
                                 ['POST', '/api/userAuth/signup', 'Register a new user'],
                                 ['POST', '/api/userAuth/login', 'Log in and get JWT token'],
                                 ['GET', '/api/userAuth/me', 'Get current authenticated user profile'],
+                                ['GET', '/api/schemas', 'List all collection schemas'],
+                                ['GET', '/api/schemas/:collectionName', 'Get a collection schema and RLS config'],
+                                ['POST', '/api/schemas', 'Create a new collection schema (sk_live)'],
+                                ['PUT', '/api/schemas/:collectionName', 'Update a collection schema (sk_live)'],
+                                ['PATCH', '/api/schemas/:collectionName/rls', 'Update collection RLS settings (sk_live)'],
+                                ['DELETE', '/api/schemas/:collectionName', 'Delete a collection schema (sk_live)'],
                                 ['GET', '/api/data/:collectionName', 'Get all documents in a collection'],
                                 ['GET', '/api/data/:collectionName/:id', 'Get a single document by ID'],
                                 ['POST', '/api/data/:collectionName', 'Insert a new document'],
@@ -264,6 +270,43 @@ console.log(data);
                                 </p>
                             </div>
                         </div>
+
+                        <h3 style={{ fontSize: '1.15rem', marginTop: '2.5rem', marginBottom: '0.75rem' }}>Schema Management Public APIs</h3>
+                        <p style={{ fontSize: '0.9rem', color: 'var(--color-text-muted)', marginBottom: '1rem' }}>
+                            You can also create, inspect, update, configure RLS, and delete schemas programmatically via <code>/api/schemas</code> (writes require <code>sk_live_…</code>).
+                        </p>
+                        <CodeBlock
+                            method="POST"
+                            url="/api/schemas"
+                            body={{
+                                name: "posts",
+                                fields: [
+                                    { name: "title", type: "String", required: true },
+                                    { name: "slug", type: "String", required: true, unique: true },
+                                    { name: "status", type: "String", default: "draft" },
+                                    { name: "authorId", type: "Ref", ref: "users", required: true }
+                                ],
+                                rls: { enabled: true, mode: "public-read", ownerField: "authorId" }
+                            }}
+                            comment="Create a collection schema via Public API (sk_live required)"
+                        />
+                        <CodeBlock
+                            method="PUT"
+                            url="/api/schemas/posts"
+                            body={{
+                                fields: [
+                                    { name: "title", type: "String", required: true },
+                                    { name: "views", type: "Number", default: 0 }
+                                ]
+                            }}
+                            comment="Update an existing collection schema"
+                        />
+                        <CodeBlock
+                            method="PATCH"
+                            url="/api/schemas/posts/rls"
+                            body={{ enabled: true, mode: "private", ownerField: "authorId" }}
+                            comment="Update RLS settings for a collection"
+                        />
                     </div>
                 );
 

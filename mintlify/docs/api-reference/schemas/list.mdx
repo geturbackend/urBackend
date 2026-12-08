@@ -1,0 +1,40 @@
+---
+title: "List Schemas"
+description: "List all collection schemas defined in your project."
+---
+
+## GET `/api/schemas`
+
+Returns all collections and their field/RLS definitions configured in the project.
+
+### Required header
+
+`x-api-key`: `pk_live_…` or `sk_live_…`.
+
+### Response fields
+
+<ResponseField name="collections" type="array">
+  Array of collection configuration objects (`name`, `model`, `rls`).
+</ResponseField>
+
+### Code examples
+
+<CodeGroup>
+
+```javascript fetch
+const res = await fetch('https://api.urbackend.in/api/schemas', {
+  headers: {
+    'x-api-key': 'pk_live_YOUR_PUBLISHABLE_KEY'
+  }
+});
+
+const { data } = await res.json();
+console.log(data.collections);
+```
+
+```bash cURL
+curl https://api.urbackend.in/api/schemas \
+  -H "x-api-key: pk_live_YOUR_PUBLISHABLE_KEY"
+```
+
+</CodeGroup>

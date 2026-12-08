@@ -1,0 +1,46 @@
+---
+title: "Get Schema"
+description: "Fetch the schema and RLS configuration for a single collection."
+---
+
+## GET `/api/schemas/:collectionName`
+
+Returns the field definitions (`model`) and RLS configuration (`rls`) for the specified collection, or `404` if it does not exist.
+
+### Required header
+
+`x-api-key`: `pk_live_…` or `sk_live_…`.
+
+### Path parameters
+
+<ParamField path="collectionName" type="string" required>
+  The name of the collection to inspect (e.g., `posts`, `assessments`).
+</ParamField>
+
+### Response fields
+
+<ResponseField name="collection" type="object">
+  The collection object containing `name`, `model` (array of field definitions), and `rls`.
+</ResponseField>
+
+### Code examples
+
+<CodeGroup>
+
+```javascript fetch
+const res = await fetch('https://api.urbackend.in/api/schemas/posts', {
+  headers: {
+    'x-api-key': 'pk_live_YOUR_PUBLISHABLE_KEY'
+  }
+});
+
+const { data } = await res.json();
+console.log(data.collection);
+```
+
+```bash cURL
+curl https://api.urbackend.in/api/schemas/posts \
+  -H "x-api-key: pk_live_YOUR_PUBLISHABLE_KEY"
+```
+
+</CodeGroup>

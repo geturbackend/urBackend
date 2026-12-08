@@ -129,6 +129,17 @@
             ]
           },
           {
+            "group": "Schemas",
+            "pages": [
+              "api-reference/schemas/list",
+              "api-reference/schemas/get",
+              "api-reference/schemas/create",
+              "api-reference/schemas/update",
+              "api-reference/schemas/update-rls",
+              "api-reference/schemas/delete"
+            ]
+          },
+          {
             "group": "Database",
             "pages": [
               "api-reference/data/get-all",
