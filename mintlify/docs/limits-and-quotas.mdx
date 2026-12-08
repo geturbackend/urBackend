@@ -63,7 +63,7 @@ Inviting a member beyond the limit returns `403 Forbidden`.
 
 ## AI session limits
 
-AI features that use urBackend's platform Groq key are capped per account, per calendar month. The AI Query Builder and the AI Collection Creator (Schema Design) each have their own separate monthly counter.
+AI features that use urBackend's platform AI keys (Groq or OpenAI) are capped per account, per calendar month. The AI Query Builder and the AI Collection Creator (Schema Design) each have their own separate monthly counter.
 
 ### AI Query Builder
 
@@ -83,7 +83,7 @@ In addition to the monthly cap, each Collection Creator chat session using the p
 
 Requests beyond either the monthly cap or the per-session iteration cap return `403 Forbidden`. Monthly counters reset on the first of the next calendar month (UTC).
 
-To bypass both the monthly cap and the per-session iteration cap, configure a personal Groq API key at the developer or project level. Requests that resolve to a BYOK key are not counted against any platform cap. See [BYOK for AI](/guides/ai-byok).
+To bypass both the monthly cap and the per-session iteration cap, configure a personal Groq or OpenAI API key, matching the model's provider, at the developer or project level. Requests that resolve to a BYOK key are not counted against any platform cap. See [BYOK for AI](/guides/ai-byok).
 
 ## HTTP status codes
 
