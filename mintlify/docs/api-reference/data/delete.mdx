@@ -5,7 +5,7 @@ description: "Delete a document from a collection by its ID. Soft deletes to the
 
 ## DELETE `/api/data/:collectionName/:id`
 
-Moves the document with the given ID to the trash by setting `isDeleted: true` and recording the `deletedAt` timestamp. The document remains recoverable for a **30-day grace period**, after which it is permanently deleted by a background cleanup worker. See the [Database Guide](/guides/database#soft-delete-trash) for more details.
+Moves the document with the given ID to the trash by setting `isDeleted: true` and recording the `deletedAt` timestamp. The document remains recoverable for a **30-day grace period**, after which it is permanently deleted by a background cleanup worker. See the [Database Guide](/guides/database#soft-delete-and-trash) for more details.
 
 Pass `permanent=true` to skip the trash and remove the document immediately. Permanent deletion cannot be undone.
 
