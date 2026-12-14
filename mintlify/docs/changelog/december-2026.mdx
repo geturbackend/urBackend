@@ -3,6 +3,16 @@ title: December 2026
 description: "What's new in urBackend: new features, improvements, and fixes."
 ---
 
+<Update label="2026-12-14" description="Week of 2026-12-07 to 2026-12-13" tags={["Feature", "Improvement"]}>
+## New features
+
+- **Manage collection schemas from the API**: The Schemas API now covers the full collection lifecycle. You can list every collection schema in a project, replace a collection's fields with `PUT`, change only its Row-Level Security settings with `PATCH`, and delete a collection with `DELETE`. Listing and reading schemas work with either key, while changes require your `sk_live` secret key. See [List Schemas](/api-reference/schemas/list), [Update Schema](/api-reference/schemas/update), [Update Schema RLS](/api-reference/schemas/update-rls), and [Delete Schema](/api-reference/schemas/delete). (by [@yash-pouranik](https://github.com/yash-pouranik) in [`9bb74e6`](https://github.com/geturbackend/urbackend/commit/9bb74e6))
+
+## Improvements
+
+- **Stricter schema validation**: When you create or update a schema through the API, urBackend now rejects duplicate field names at the same nesting level and field names longer than 64 characters. An `Array` of `Object` must define its item `fields`, and an `Array` of `Ref` must set the item `ref`. See [Create Schema](/api-reference/schemas/create). (by [@yash-pouranik](https://github.com/yash-pouranik) in [`9bb74e6`](https://github.com/geturbackend/urbackend/commit/9bb74e6))
+</Update>
+
 <Update label="2026-12-07" description="Week of 2026-11-30 to 2026-12-06" tags={["Feature", "Improvement", "Fix"]}>
 ## New features
 
