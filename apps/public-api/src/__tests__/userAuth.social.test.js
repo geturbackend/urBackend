@@ -228,6 +228,40 @@ next = jest.fn();
         expect(res.redirect).toHaveBeenCalledWith(expect.stringContaining('https://accounts.google.com/o/oauth2/v2/auth?'));
     });
 
+    test('startSocialAuth selects siteUrl and stores per-project callbackUrl in OAuth state', async () => {
+        const customSiteUrl = 'https://custom-app.example.com';
+        mockProjectFindByIdChain.lean.mockResolvedValueOnce(makeProject({ siteUrl: customSiteUrl }));
+        const req = makeReq({
+            params: { provider: 'github' },
+            project: makeProject({ siteUrl: customSiteUrl }),
+        });
+        const res = makeRes();
+
+        await controller.startSocialAuth(req, res, next);
+
+        const selectedFields = mockProjectFindByIdChain.select.mock.calls[0][0].split(/\s+/);
+        expect(selectedFields).toContain('siteUrl');
+        expect(redis.set).toHaveBeenCalledTimes(1);
+        const statePayload = JSON.parse(redis.set.mock.calls[0][1]);
+        expect(statePayload.callbackUrl).toBe(`${customSiteUrl}/auth/callback`);
+    });
+
+    test('startSocialAuth appends /auth/callback to pathname before query or fragment in siteUrl', async () => {
+        const siteUrlWithQueryAndHash = 'https://custom-app.example.com/app/?campaign=welcome#top';
+        mockProjectFindByIdChain.lean.mockResolvedValueOnce(makeProject({ siteUrl: siteUrlWithQueryAndHash }));
+        const req = makeReq({
+            params: { provider: 'github' },
+            project: makeProject({ siteUrl: siteUrlWithQueryAndHash }),
+        });
+        const res = makeRes();
+
+        await controller.startSocialAuth(req, res, next);
+
+        expect(redis.set).toHaveBeenCalledTimes(1);
+        const statePayload = JSON.parse(redis.set.mock.calls[0][1]);
+        expect(statePayload.callbackUrl).toBe('https://custom-app.example.com/app/auth/callback?campaign=welcome#top');
+    });
+
     test('handleSocialAuthCallback rejects invalid state', async () => {
         redis.get.mockResolvedValueOnce(null);
         const req = makeReq({ params: { provider: 'github' }, query: { code: 'code_1', state: 'missing' } });
