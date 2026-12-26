@@ -25,6 +25,11 @@ const defaultStructuredData = {
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
 };
 const jsonLd = structuredData || defaultStructuredData;
+
+// Social crawlers need an absolute image URL.
+const socialImage = new URL(ogImage || '/og-image.png', Astro.site).href;
+const usesDefaultImage = !ogImage;
+const socialImageAlt = 'urBackend: Your MongoDB, supercharged.';
 ---
 <!DOCTYPE html>
 <html lang="en">
@@ -47,14 +52,18 @@ const jsonLd = structuredData || defaultStructuredData;
   <meta property="og:description" content={description} />
   <meta property="og:type" content="website" />
   <meta property="og:url" content={canonicalUrl || Astro.url.href} />
-  <meta property="og:image" content={ogImage || '/og-image.png'} />
+  <meta property="og:image" content={socialImage} />
+  {usesDefaultImage && <meta property="og:image:width" content="1200" />}
+  {usesDefaultImage && <meta property="og:image:height" content="630" />}
+  {usesDefaultImage && <meta property="og:image:alt" content={socialImageAlt} />}
   <meta property="og:site_name" content="urBackend" />
   
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content={title} />
   <meta name="twitter:description" content={description} />
-  <meta name="twitter:image" content={ogImage || '/og-image.png'} />
+  <meta name="twitter:image" content={socialImage} />
+  {usesDefaultImage && <meta name="twitter:image:alt" content={socialImageAlt} />}
   
   <!-- Canonical -->
   {canonicalUrl && <link rel="canonical" href={canonicalUrl} />}
