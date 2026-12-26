@@ -228,6 +228,25 @@ next = jest.fn();
         expect(res.redirect).toHaveBeenCalledWith(expect.stringContaining('https://accounts.google.com/o/oauth2/v2/auth?'));
     });
 
+    test('startSocialAuth selects siteUrl and stores per-project callbackUrl in OAuth state', async () => {
+        const customSiteUrl = 'https://custom-app.example.com';
+        mockProjectFindByIdChain.lean.mockResolvedValueOnce(makeProject({ siteUrl: customSiteUrl }));
+        const req = makeReq({
+            params: { provider: 'github' },
+            project: makeProject({ siteUrl: customSiteUrl }),
+        });
+        const res = makeRes();
+
+        await controller.startSocialAuth(req, res, next);
+
+        expect(mockProjectFindByIdChain.select).toHaveBeenCalledWith(
+            expect.stringMatching(/\bsiteUrl\b/)
+        );
+        expect(redis.set).toHaveBeenCalledTimes(1);
+        const statePayload = JSON.parse(redis.set.mock.calls[0][1]);
+        expect(statePayload.callbackUrl).toBe(`${customSiteUrl}/auth/callback`);
+    });
+
     test('handleSocialAuthCallback rejects invalid state', async () => {
         redis.get.mockResolvedValueOnce(null);
         const req = makeReq({ params: { provider: 'github' }, query: { code: 'code_1', state: 'missing' } });

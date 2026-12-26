@@ -245,6 +245,7 @@ const getSocialProviderConfig = async (projectId, provider) => {
         'resources',
         'collections',
         'jwtSecret',
+        'siteUrl',
         'isAuthEnabled',
         'allowPublicSignup',
         `authProviders.${provider}.enabled`,
