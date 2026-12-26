@@ -17,6 +17,10 @@
   <a href="https://discord.gg/CXJjvJkNWn"><strong>Discord</strong></a>
 </p>
 
+<p align="center">
+  <a href="https://urbackend.in"><img src="demo.gif" alt="urBackend demo: connect your MongoDB to get a REST API, then describe an app and let AI design the schema" width="100%" /></a>
+</p>
+
 <div align="center">
 
 ![Build Status](https://img.shields.io/github/actions/workflow/status/yash-pouranik/urbackend/ci.yml?branch=main)
