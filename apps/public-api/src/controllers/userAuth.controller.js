@@ -100,7 +100,15 @@ const getFrontendCallbackBaseUrl = (project) => {
     if (!base) {
         console.warn('[social-auth] getFrontendCallbackBaseUrl: siteUrl is not set on the project and FRONTEND_URL env is not configured. Falling back to http://localhost:5173. Set siteUrl in Project Settings or configure FRONTEND_URL.');
     }
-    return `${(base || 'http://localhost:5173').replace(/\/$/, '')}/auth/callback`;
+    const rawBase = base || 'http://localhost:5173';
+    try {
+        const parsed = new URL(rawBase);
+        const normalizedPath = parsed.pathname.replace(/\/+$/, '');
+        parsed.pathname = `${normalizedPath}/auth/callback`;
+        return parsed.toString();
+    } catch {
+        return `${rawBase.replace(/\/$/, '')}/auth/callback`;
+    }
 };
 
 /**

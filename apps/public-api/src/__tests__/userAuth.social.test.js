@@ -239,12 +239,27 @@ next = jest.fn();
 
         await controller.startSocialAuth(req, res, next);
 
-        expect(mockProjectFindByIdChain.select).toHaveBeenCalledWith(
-            expect.stringMatching(/\bsiteUrl\b/)
-        );
+        const selectedFields = mockProjectFindByIdChain.select.mock.calls[0][0].split(/\s+/);
+        expect(selectedFields).toContain('siteUrl');
         expect(redis.set).toHaveBeenCalledTimes(1);
         const statePayload = JSON.parse(redis.set.mock.calls[0][1]);
         expect(statePayload.callbackUrl).toBe(`${customSiteUrl}/auth/callback`);
+    });
+
+    test('startSocialAuth appends /auth/callback to pathname before query or fragment in siteUrl', async () => {
+        const siteUrlWithQueryAndHash = 'https://custom-app.example.com/app/?campaign=welcome#top';
+        mockProjectFindByIdChain.lean.mockResolvedValueOnce(makeProject({ siteUrl: siteUrlWithQueryAndHash }));
+        const req = makeReq({
+            params: { provider: 'github' },
+            project: makeProject({ siteUrl: siteUrlWithQueryAndHash }),
+        });
+        const res = makeRes();
+
+        await controller.startSocialAuth(req, res, next);
+
+        expect(redis.set).toHaveBeenCalledTimes(1);
+        const statePayload = JSON.parse(redis.set.mock.calls[0][1]);
+        expect(statePayload.callbackUrl).toBe('https://custom-app.example.com/app/auth/callback?campaign=welcome#top');
     });
 
     test('handleSocialAuthCallback rejects invalid state', async () => {
