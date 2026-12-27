@@ -9,7 +9,7 @@ from urbackend.auth import AuthModule
 from urbackend.exceptions import AuthError
 from urbackend.http import UrBackendHTTP
 
-BASE = "https://api.ub.bitbros.in"
+BASE = "https://api.urbackend.in"
 
 
 @pytest.fixture

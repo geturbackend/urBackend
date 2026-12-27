@@ -241,3 +241,170 @@ test('count returns 0 when no documents match', async () => {
 
   expect(result).toBe(0);
 });
+
+test('getAllPaginated returns items and pagination metadata', async () => {
+  const mockItems = [{ _id: '1', name: 'A' }];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue({
+      ok: true,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: () => Promise.resolve({
+        success: true,
+        data: { items: mockItems, total: 25, page: 1, limit: 10, hasMore: true },
+      }),
+    }),
+  );
+
+  const res = await client.db.getAllPaginated<{ _id: string; name: string }>('products', { limit: 10, page: 1 });
+  expect(res).toEqual({
+    items: mockItems,
+    total: 25,
+    page: 1,
+    limit: 10,
+    cursor: null,
+    nextCursor: null,
+    hasMore: true,
+  });
+});
+
+test('fetchAllPages iterates until hasMore is false', async () => {
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce({
+      ok: true,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: () => Promise.resolve({
+        success: true,
+        data: { items: [{ _id: '1' }, { _id: '2' }], total: 3, page: 1, limit: 2, hasMore: true },
+      }),
+    })
+    .mockResolvedValueOnce({
+      ok: true,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: () => Promise.resolve({
+        success: true,
+        data: { items: [{ _id: '3' }], total: 3, page: 2, limit: 2, hasMore: false },
+      }),
+    });
+  vi.stubGlobal('fetch', fetchMock);
+
+  const all = await client.db.fetchAllPages<{ _id: string }>('products', {}, undefined, { pageSize: 2 });
+  expect(all).toEqual([{ _id: '1' }, { _id: '2' }, { _id: '3' }]);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+test('findOne returns first matching doc or null', async () => {
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce({
+      ok: true,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: () => Promise.resolve({ success: true, data: { items: [{ _id: 'abc', slug: 'hi' }], total: 1, page: 1, limit: 1 } }),
+    })
+    .mockResolvedValueOnce({
+      ok: true,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: () => Promise.resolve({ success: true, data: { items: [], total: 0, page: 1, limit: 1 } }),
+    });
+  vi.stubGlobal('fetch', fetchMock);
+
+  const found = await client.db.findOne<{ _id: string; slug: string }>('forms', { slug: 'hi' });
+  expect(found).toEqual({ _id: 'abc', slug: 'hi' });
+  expect(fetchMock.mock.calls[0][0]).toContain('slug=hi');
+  expect(fetchMock.mock.calls[0][0]).toContain('limit=1');
+
+  const missing = await client.db.findOne('forms', { slug: 'nope' });
+  expect(missing).toBeNull();
+});
+
+test('exists returns boolean based on count', async () => {
+  const fetchMock = vi.fn().mockResolvedValue({
+    ok: true,
+    headers: new Headers({ 'content-type': 'application/json' }),
+    json: () => Promise.resolve({ success: true, data: { count: 2 } }),
+  });
+  vi.stubGlobal('fetch', fetchMock);
+
+  expect(await client.db.exists('forms', { slug: 'hi' })).toBe(true);
+});
+
+test('buildQueryString supports operator objects and array values', async () => {
+  const fetchMock = vi.fn().mockResolvedValue({
+    ok: true,
+    headers: new Headers({ 'content-type': 'application/json' }),
+    json: () => Promise.resolve({ success: true, data: { items: [] } }),
+  });
+  vi.stubGlobal('fetch', fetchMock);
+
+  await client.db.getAll('qr_codes', {
+    fields: ['name', 'short_code'],
+    filter: {
+      total_scans: { gte: 10, $lt: 100 },
+      status_in: ['active', 'paused'],
+    },
+  });
+
+  const sp = new URL(fetchMock.mock.calls[0][0] as string).searchParams;
+  expect(sp.get('fields')).toBe('name,short_code');
+  expect(sp.get('total_scans_gte')).toBe('10');
+  expect(sp.get('total_scans_lt')).toBe('100');
+  expect(sp.get('status_in')).toBe('active,paused');
+});
+
+test('aggregate posts pipeline to /aggregate endpoint', async () => {
+  const pipeline = [{ $group: { _id: '$status', count: { $sum: 1 } } }];
+  const fetchMock = vi.fn().mockResolvedValue({
+    ok: true,
+    headers: new Headers({ 'content-type': 'application/json' }),
+    json: () => Promise.resolve({ success: true, data: [{ _id: 'active', count: 5 }] }),
+  });
+  vi.stubGlobal('fetch', fetchMock);
+
+  const res = await client.db.aggregate('qr_scans', pipeline, 'tok-1');
+  expect(res).toEqual([{ _id: 'active', count: 5 }]);
+  expect(fetchMock).toHaveBeenCalledWith(
+    expect.stringContaining('/api/data/qr_scans/aggregate'),
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ pipeline }),
+      headers: expect.objectContaining({ Authorization: 'Bearer tok-1' }),
+    }),
+  );
+});
+
+test('increment sends PATCH with $inc operator', async () => {
+  const fetchMock = vi.fn().mockResolvedValue({
+    ok: true,
+    headers: new Headers({ 'content-type': 'application/json' }),
+    json: () => Promise.resolve({ success: true, data: { _id: 'q1', total_scans: 11 } }),
+  });
+  vi.stubGlobal('fetch', fetchMock);
+
+  const res = await client.db.increment<{ _id: string; total_scans: number }>('qr_codes', 'q1', { total_scans: 1 });
+  expect(res.total_scans).toBe(11);
+  expect(fetchMock).toHaveBeenCalledWith(
+    expect.stringContaining('/api/data/qr_codes/q1'),
+    expect.objectContaining({
+      method: 'PATCH',
+      body: JSON.stringify({ $inc: { total_scans: 1 } }),
+    }),
+  );
+});
+
+test('upsert posts filter and data to /upsert endpoint', async () => {
+  const fetchMock = vi.fn().mockResolvedValue({
+    ok: true,
+    headers: new Headers({ 'content-type': 'application/json' }),
+    json: () => Promise.resolve({ success: true, data: { _id: 'u1', key: 'daily', count: 1 } }),
+  });
+  vi.stubGlobal('fetch', fetchMock);
+
+  const res = await client.db.upsert('stats', { key: 'daily' }, { count: 1 });
+  expect(res._id).toBe('u1');
+  expect(fetchMock).toHaveBeenCalledWith(
+    expect.stringContaining('/api/data/stats/upsert'),
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ filter: { key: 'daily' }, data: { count: 1 } }),
+    }),
+  );
+});

@@ -91,6 +91,8 @@ const {
   updateSchemaApiKeySchema,
   updateSchemaRlsApiKeySchema,
   aggregateSchema,
+  roleSlugSchema,
+  updateAuthConfigSchema,
   sanitize,
   userSignupSchema,
   updateExternalConfigSchema,
@@ -121,7 +123,13 @@ const QueryEngine = require("./utils/queryEngine");
 const { registry, storageRegistry } = require("./utils/registry");
 const { getStorage, getPresignedUploadUrl, verifyUploadedFile, getS3CompatibleStorage } = require("./utils/storage.manager");
 const validateEnv = require("./utils/validateEnv");
-const { validateData, validateUpdateData } = require("./utils/validateData");
+const {
+  validateData,
+  validateUpdateData,
+  validateAtomicUpdate,
+  hasUpdateOperators,
+  ALLOWED_UPDATE_OPERATORS,
+} = require("./utils/validateData");
 const sessionManager = require("./utils/session.manager");
 const planLimits = require("./utils/planLimits");
 const AppError = require("./utils/AppError");
@@ -185,6 +193,8 @@ module.exports = {
   updateSchemaApiKeySchema,
   updateSchemaRlsApiKeySchema,
   aggregateSchema,
+  roleSlugSchema,
+  updateAuthConfigSchema,
   sanitize,
   updateExternalConfigSchema,
   updateAuthProvidersSchema,
@@ -229,6 +239,9 @@ module.exports = {
   setDeveloperPlanCache,
   validateData,
   validateUpdateData,
+  validateAtomicUpdate,
+  hasUpdateOperators,
+  ALLOWED_UPDATE_OPERATORS,
   userSignupSchema,
   initAuthEmailWorker,
   publicEmailQueue,

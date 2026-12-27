@@ -135,7 +135,7 @@ const getDefaultRlsForCollection = (collectionName, fields = []) => {
 const mergeRlsConfig = (collectionName, fields, rlsInput, existingRls = null) => {
   const base = existingRls || getDefaultRlsForCollection(collectionName, fields);
   if (!rlsInput) return base;
-  return {
+  const merged = {
     enabled: rlsInput.enabled !== undefined ? rlsInput.enabled : base.enabled,
     mode: rlsInput.mode !== undefined ? rlsInput.mode : base.mode,
     ownerField: rlsInput.ownerField !== undefined ? rlsInput.ownerField : base.ownerField,
@@ -144,6 +144,14 @@ const mergeRlsConfig = (collectionName, fields, rlsInput, existingRls = null) =>
         ? rlsInput.requireAuthForWrite
         : base.requireAuthForWrite,
   };
+  for (const roleKey of ["readRoles", "writeRoles", "deleteRoles", "bypassRoles"]) {
+    if (rlsInput[roleKey] !== undefined) {
+      merged[roleKey] = rlsInput[roleKey];
+    } else if (existingRls && existingRls[roleKey] !== undefined) {
+      merged[roleKey] = existingRls[roleKey];
+    }
+  }
+  return merged;
 };
 
 const invalidateProjectCaches = async (fullProject, req) => {

@@ -15,11 +15,30 @@ export interface RequestOptions {
 export interface QueryParams {
   page?: number;
   limit?: number;
+  cursor?: string;
   sort?: string;
+  fields?: string | string[];
   populate?: string | string[];
   expand?: string | string[];
   filter?: Record<string, unknown>;
   [key: string]: unknown;
+}
+
+export interface PaginatedResponse<T> {
+  items: T[];
+  total: number;
+  limit: number;
+  page?: number;
+  cursor?: string | null;
+  nextCursor?: string | null;
+  hasMore: boolean;
+}
+
+export interface FetchAllPagesOptions {
+  /** Maximum number of pages to fetch as a safety cap (default: 50). */
+  maxPages?: number;
+  /** Page size per request (default: 200, max: 1000). */
+  pageSize?: number;
 }
 
 export interface SignUpPayload {
@@ -79,6 +98,7 @@ export interface AuthUser {
   email: string;
   username?: string;
   name?: string;
+  role?: string;
   [key: string]: unknown;
 }
 
@@ -105,9 +125,18 @@ export interface UpdatePayload {
   [key: string]: unknown;
 }
 
-export interface PatchPayload {
-  [key: string]: unknown;
+export interface AtomicUpdateOperators {
+  $set?: Record<string, unknown>;
+  $inc?: Record<string, number>;
+  $unset?: Record<string, unknown> | string[];
+  $push?: Record<string, unknown>;
+  $pull?: Record<string, unknown>;
+  $addToSet?: Record<string, unknown>;
 }
+
+export type PatchPayload = AtomicUpdateOperators & {
+  [key: string]: unknown;
+};
 
 export interface SchemaField {
   key: string;
@@ -147,6 +176,24 @@ export interface SendMailResponse {
   provider: 'byok' | 'default';
   monthlyUsage: number;
   monthlyLimit: number;
+}
+
+export interface MailLogEntry {
+  _id: string;
+  resendEmailId?: string;
+  to: string | string[];
+  subject?: string;
+  status?: string;
+  usingByok?: boolean;
+  sentAt?: string;
+  [key: string]: unknown;
+}
+
+export interface MailLogsResponse {
+  items: MailLogEntry[];
+  total: number;
+  page: number;
+  limit: number;
 }
 
 export interface UploadResponse {

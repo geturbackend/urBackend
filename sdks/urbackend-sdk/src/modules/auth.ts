@@ -684,4 +684,16 @@ export class AuthModule {
     }
     return undefined;
   }
+
+  /**
+   * Assigns a role to a project user (requires Secret Key `sk_live_...`).
+   * Revokes active refresh sessions for the user so the updated role takes effect immediately on refresh.
+   */
+  public async setUserRole(userId: string, role: string): Promise<{ userId: string; role: string }> {
+    return this.client.request<{ userId: string; role: string }>(
+      'PATCH',
+      `/api/userAuth/admin/users/${encodeURIComponent(userId)}/role`,
+      { body: { role } },
+    );
+  }
 }

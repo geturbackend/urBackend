@@ -20,6 +20,24 @@ module.exports = async (req, res, next) => {
             return next();
         }
 
+        const userRole = typeof req.authUser?.role === 'string' ? req.authUser.role : null;
+        const bypassRoles = Array.isArray(rls.bypassRoles) ? rls.bypassRoles : [];
+        const readRoles = Array.isArray(rls.readRoles) ? rls.readRoles : [];
+
+        if (userRole && bypassRoles.includes(userRole)) {
+            req.rlsFilter = {};
+            return next();
+        }
+
+        if (readRoles.length > 0) {
+            if (!req.authUser?.userId) {
+                return next(new AppError(401, 'Provide a valid user Bearer token for role-protected reads.', 'Authentication required'));
+            }
+            if (!userRole || !readRoles.includes(userRole)) {
+                return next(new AppError(403, 'Your role does not have read access to this collection.', 'Forbidden'));
+            }
+        }
+
         const modeRaw = rls.mode || 'public-read';
         const mode = modeRaw === 'owner-write-only' ? 'public-read' : modeRaw;
 

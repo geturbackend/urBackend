@@ -1,5 +1,13 @@
 import { UrBackendClient } from '../client';
-import { DocumentData, InsertPayload, UpdatePayload, PatchPayload, QueryParams } from '../types';
+import {
+  DocumentData,
+  FetchAllPagesOptions,
+  InsertPayload,
+  PaginatedResponse,
+  PatchPayload,
+  QueryParams,
+  UpdatePayload,
+} from '../types';
 import { NotFoundError } from '../errors';
 
 /**
@@ -97,6 +105,135 @@ export class DatabaseModule {
       }
       throw e;
     }
+  }
+
+  /**
+   * Fetches documents along with pagination metadata (`total`, `page`, `limit`, `hasMore`, `nextCursor`).
+   */
+  public async getAllPaginated<T extends DocumentData>(
+    collection: string,
+    params: QueryParams = {},
+    token?: string
+  ): Promise<PaginatedResponse<T>> {
+    const queryString = this.buildQueryString(params);
+    const path = `/api/data/${collection}${queryString}`;
+
+    try {
+      const result = await this.client.request<
+        T[] | { items?: T[]; total?: number; page?: number; limit?: number; cursor?: string | null; nextCursor?: string | null; hasMore?: boolean }
+      >('GET', path, { token });
+
+      if (Array.isArray(result)) {
+        return {
+          items: result,
+          total: result.length,
+          page: typeof params.page === 'number' ? params.page : 1,
+          limit: typeof params.limit === 'number' ? params.limit : result.length,
+          hasMore: false,
+        };
+      }
+
+      const items = Array.isArray(result?.items) ? result.items : [];
+      const limit = typeof result?.limit === 'number' ? result.limit : (typeof params.limit === 'number' ? params.limit : 100);
+      const total = typeof result?.total === 'number' ? result.total : items.length;
+      const page = typeof result?.page === 'number' ? result.page : (typeof params.page === 'number' ? params.page : 1);
+      const nextCursor = result?.nextCursor ?? null;
+      const hasMore =
+        typeof result?.hasMore === 'boolean'
+          ? result.hasMore
+          : nextCursor !== null
+            ? true
+            : page * limit < total;
+
+      return {
+        items,
+        total,
+        page,
+        limit,
+        cursor: result?.cursor ?? null,
+        nextCursor,
+        hasMore,
+      };
+    } catch (e) {
+      if (e instanceof NotFoundError) {
+        return {
+          items: [],
+          total: 0,
+          page: typeof params.page === 'number' ? params.page : 1,
+          limit: typeof params.limit === 'number' ? params.limit : 100,
+          hasMore: false,
+        };
+      }
+      throw e;
+    }
+  }
+
+  /**
+   * Automatically fetches all pages matching the query (up to `options.maxPages`).
+   */
+  public async fetchAllPages<T extends DocumentData>(
+    collection: string,
+    params: Omit<QueryParams, 'page' | 'cursor'> = {},
+    token?: string,
+    options: FetchAllPagesOptions = {}
+  ): Promise<T[]> {
+    const maxPages = Math.max(1, options.maxPages ?? 50);
+    const pageSize = Math.max(1, Math.min(options.pageSize ?? 200, 1000));
+    const allItems: T[] = [];
+
+    for (let page = 1; page <= maxPages; page++) {
+      const res = await this.getAllPaginated<T>(
+        collection,
+        { ...params, page, limit: pageSize },
+        token
+      );
+      allItems.push(...res.items);
+      if (!res.hasMore || res.items.length === 0) {
+        break;
+      }
+    }
+
+    return allItems;
+  }
+
+  /**
+   * Finds the first document matching the given filter, or returns `null`.
+   */
+  public async findOne<T extends DocumentData>(
+    collection: string,
+    filter: Record<string, unknown>,
+    options: Omit<QueryParams, 'filter' | 'limit' | 'page'> = {},
+    token?: string
+  ): Promise<T | null> {
+    const items = await this.getAll<T>(collection, { ...options, filter, limit: 1 }, token);
+    return items.length > 0 ? items[0] : null;
+  }
+
+  /**
+   * Returns `true` if at least one document matches the filter.
+   */
+  public async exists(
+    collection: string,
+    filter: Record<string, unknown>,
+    token?: string
+  ): Promise<boolean> {
+    const total = await this.count(collection, { filter }, token);
+    return total > 0;
+  }
+
+  /**
+   * Executes a MongoDB aggregation pipeline on a collection (`POST /api/data/:collection/aggregate`).
+   */
+  public async aggregate<T = Record<string, unknown>>(
+    collection: string,
+    pipeline: Record<string, unknown>[],
+    token?: string
+  ): Promise<T[]> {
+    const result = await this.client.request<T[]>('POST', `/api/data/${collection}/aggregate`, {
+      body: { pipeline },
+      token,
+    });
+    return Array.isArray(result) ? result : [];
   }
 
   /**
@@ -334,6 +471,33 @@ export class DatabaseModule {
   }
 
   /**
+   * Atomically increments one or more numeric fields on a document (`$inc`).
+   */
+  public async increment<T extends DocumentData>(
+    collection: string,
+    id: string,
+    fields: Record<string, number>,
+    token?: string
+  ): Promise<T> {
+    return this.patch<T>(collection, id, { $inc: fields }, token);
+  }
+
+  /**
+   * Atomically updates a document matching `filter`, or inserts it if none exists.
+   */
+  public async upsert<T extends DocumentData>(
+    collection: string,
+    filter: Record<string, unknown>,
+    data: InsertPayload,
+    token?: string
+  ): Promise<T> {
+    return this.client.request<T>('POST', `/api/data/${collection}/upsert`, {
+      body: { filter, data },
+      token,
+    });
+  }
+
+  /**
    * Deletes a document by its ID
    * 
    * @param {string} collection - Name of the collection
@@ -417,17 +581,33 @@ export class DatabaseModule {
    */
   private buildQueryString(params: QueryParams): string {
     const searchParams = new URLSearchParams();
+    const OPERATOR_KEYS = new Set(['gt', 'gte', 'lt', 'lte', 'ne', 'in', 'exists', 'regex']);
 
     Object.entries(params).forEach(([key, value]) => {
       if (value === undefined || value === null) return;
 
-      if (key === 'filter' && typeof value === 'object') {
+      if (key === 'filter' && typeof value === 'object' && !Array.isArray(value)) {
         Object.entries(value as Record<string, unknown>).forEach(([fKey, fValue]) => {
-          if (fValue !== undefined && fValue !== null) {
+          if (fValue === undefined || fValue === null) return;
+
+          if (Array.isArray(fValue)) {
+            searchParams.append(fKey, fValue.map((v) => String(v)).join(','));
+          } else if (typeof fValue === 'object') {
+            Object.entries(fValue as Record<string, unknown>).forEach(([op, opVal]) => {
+              if (opVal === undefined || opVal === null) return;
+              const cleanOp = op.startsWith('$') ? op.slice(1) : op;
+              if (OPERATOR_KEYS.has(cleanOp)) {
+                const formatted = Array.isArray(opVal)
+                  ? opVal.map((v) => String(v)).join(',')
+                  : String(opVal);
+                searchParams.append(`${fKey}_${cleanOp}`, formatted);
+              }
+            });
+          } else {
             searchParams.append(fKey, String(fValue));
           }
         });
-      } else if ((key === 'populate' || key === 'expand') && Array.isArray(value)) {
+      } else if ((key === 'populate' || key === 'expand' || key === 'fields') && Array.isArray(value)) {
         searchParams.append(key, value.join(','));
       } else {
         searchParams.append(key, String(value));

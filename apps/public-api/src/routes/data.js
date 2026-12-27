@@ -11,6 +11,7 @@ const blockUsersCollectionDataAccess = require('../middlewares/blockUsersCollect
 const { 
   insertData, 
   bulkInsertData,   // ✅ bulk added
+  upsertData,
   getAllData, 
   getSingleDoc, 
   updateSingleData, 
@@ -29,6 +30,17 @@ router.post(
   resolvePublicAuthContext,
   authorizeWriteOperation,
   bulkInsertData
+);
+
+// ATOMIC UPSERT ROUTE (MUST BE BEFORE /:collectionName/:id)
+router.post(
+  '/:collectionName/upsert',
+  verifyApiKey,
+  blockUsersCollectionDataAccess,
+  checkUsageLimits,
+  resolvePublicAuthContext,
+  authorizeWriteOperation,
+  upsertData
 );
 
 

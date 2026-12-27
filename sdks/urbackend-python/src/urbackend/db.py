@@ -448,3 +448,52 @@ class DatabaseModule:
             "DELETE", f"/api/data/{collection}/{doc_id}{query}", token=token
         )
         return {"deleted": True}
+
+    def aggregate(
+        self,
+        collection: str,
+        pipeline: List[Dict[str, Any]],
+        token: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """Execute a MongoDB aggregation pipeline on a collection.
+
+        Args:
+            collection: Collection name.
+            pipeline: List of MongoDB aggregation stage dicts.
+            token: Optional bearer token for private-mode reads.
+
+        Returns:
+            List of aggregated result documents.
+        """
+        result = self._http.request(
+            "POST",
+            f"/api/data/{collection}/aggregate",
+            body={"pipeline": pipeline},
+            token=token,
+        )
+        return result if isinstance(result, list) else []
+
+    def increment(
+        self,
+        collection: str,
+        doc_id: str,
+        fields: Dict[str, Union[int, float]],
+        token: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Atomically increment one or more numeric fields on a document."""
+        return self.patch(collection, doc_id, {"$inc": fields}, token=token)
+
+    def upsert(
+        self,
+        collection: str,
+        filter_: Dict[str, Any],
+        data: Dict[str, Any],
+        token: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Atomically update the first matching document or insert a new one."""
+        return self._http.request(
+            "POST",
+            f"/api/data/{collection}/upsert",
+            body={"filter": filter_, "data": data},
+            token=token,
+        )

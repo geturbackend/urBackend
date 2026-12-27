@@ -8,7 +8,7 @@ from urbackend.db import CollectionRef, DatabaseModule
 from urbackend.exceptions import AuthError, NotFoundError
 from urbackend.http import UrBackendHTTP
 
-BASE = "https://api.ub.bitbros.in"
+BASE = "https://api.urbackend.in"
 
 
 @pytest.fixture
@@ -203,3 +203,40 @@ class TestCount:
         total = db.count("orders")
         assert total == 42
         assert "count=true" in rsps_lib.calls[0].request.url
+
+
+class TestAggregateIncrementUpsert:
+    @rsps_lib.activate
+    def test_aggregate_posts_pipeline(self, db):
+        rsps_lib.add(
+            rsps_lib.POST,
+            f"{BASE}/api/data/qr_scans/aggregate",
+            json={"success": True, "data": [{"_id": "mobile", "count": 9}], "message": ""},
+            status=200,
+        )
+        result = db.aggregate("qr_scans", [{"$group": {"_id": "$device", "count": {"$sum": 1}}}])
+        assert result == [{"_id": "mobile", "count": 9}]
+
+    @rsps_lib.activate
+    def test_increment_patches_with_inc(self, db):
+        rsps_lib.add(
+            rsps_lib.PATCH,
+            f"{BASE}/api/data/qr_codes/q1",
+            json={"success": True, "data": {"_id": "q1", "total_scans": 5}, "message": ""},
+            status=200,
+        )
+        doc = db.increment("qr_codes", "q1", {"total_scans": 1})
+        assert doc["total_scans"] == 5
+        body = json.loads(rsps_lib.calls[0].request.body)
+        assert body == {"$inc": {"total_scans": 1}}
+
+    @rsps_lib.activate
+    def test_upsert_posts_filter_and_data(self, db):
+        rsps_lib.add(
+            rsps_lib.POST,
+            f"{BASE}/api/data/stats/upsert",
+            json={"success": True, "data": {"_id": "s1", "key": "today", "count": 1}, "message": ""},
+            status=200,
+        )
+        doc = db.upsert("stats", {"key": "today"}, {"count": 1})
+        assert doc["_id"] == "s1"

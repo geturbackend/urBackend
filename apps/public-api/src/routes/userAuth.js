@@ -1,9 +1,10 @@
 const express = require('express');
 const router = express.Router();
 const verifyApiKey = require('../middlewares/verifyApiKey');
+const requireSecretKey = require('../middlewares/requireSecretKey');
 const {checkAuthEnabled} = require('@urbackend/common');
 const { checkUsageLimits, checkAuthUsersLimit } = require('../middlewares/usageGate');
-const { signup, login, me, publicProfile, verifyEmail, resendVerificationOtp, requestPasswordReset, resetPasswordUser, updateProfile, changePasswordUser, refreshToken, logout, startSocialAuth, handleSocialAuthCallback, exchangeSocialRefreshToken } = require('../controllers/userAuth.controller');
+const { signup, login, me, publicProfile, verifyEmail, resendVerificationOtp, requestPasswordReset, resetPasswordUser, updateProfile, changePasswordUser, refreshToken, logout, startSocialAuth, handleSocialAuthCallback, exchangeSocialRefreshToken, setUserRoleAdmin } = require('../controllers/userAuth.controller');
 
 
 // SIGNUP ROUTE
@@ -32,5 +33,8 @@ router.put('/update-profile', verifyApiKey, checkAuthEnabled, checkUsageLimits, 
 router.put('/change-password', verifyApiKey, checkAuthEnabled, checkUsageLimits, changePasswordUser);
 router.post('/refresh-token', verifyApiKey, checkAuthEnabled, checkUsageLimits, refreshToken);
 router.post('/logout', verifyApiKey, checkAuthEnabled, checkUsageLimits, logout);
+
+// ADMIN ROLE MANAGEMENT (Requires Secret Key sk_live_...)
+router.patch('/admin/users/:userId/role', verifyApiKey, requireSecretKey, checkAuthEnabled, checkUsageLimits, setUserRoleAdmin);
 
 module.exports = router;

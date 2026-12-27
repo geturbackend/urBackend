@@ -101,7 +101,7 @@ class UrBackendHTTP:
 
     Example:
         >>> http = UrBackendHTTP(api_key="pk_live_xxx",
-        ...                      base="https://api.ub.bitbros.in")
+        ...                      base="https://api.urbackend.in")
         >>> data = http.request("GET", "/api/data/products")
     """
 

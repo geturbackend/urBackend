@@ -55,6 +55,10 @@ export default function Database() {
   const [rlsEnabled, setRlsEnabled] = useState(false);
   const [rlsMode, setRlsMode] = useState("public-read");
   const [rlsOwnerField, setRlsOwnerField] = useState("userId");
+  const [rlsReadRoles, setRlsReadRoles] = useState("");
+  const [rlsWriteRoles, setRlsWriteRoles] = useState("");
+  const [rlsDeleteRoles, setRlsDeleteRoles] = useState("");
+  const [rlsBypassRoles, setRlsBypassRoles] = useState("");
   const [isRlsDialogOpen, setIsRlsDialogOpen] = useState(false);
   const [loadingProject, setLoadingProject] = useState(true);
 
@@ -68,6 +72,10 @@ export default function Database() {
     setRlsEnabled(activeCollection.rls?.enabled || false);
     setRlsMode(activeCollection.rls?.mode || 'public-read');
     setRlsOwnerField(activeCollection.rls?.ownerField || 'userId');
+    setRlsReadRoles((activeCollection.rls?.readRoles || []).join(', '));
+    setRlsWriteRoles((activeCollection.rls?.writeRoles || []).join(', '));
+    setRlsDeleteRoles((activeCollection.rls?.deleteRoles || []).join(', '));
+    setRlsBypassRoles((activeCollection.rls?.bypassRoles || []).join(', '));
     setIsRlsDialogOpen(true);
   };
 
@@ -83,7 +91,11 @@ export default function Database() {
               enabled: typeof c.rls?.enabled === 'boolean' ? c.rls.enabled : false,
               mode: c.rls?.mode === 'owner-write-only' ? 'public-read' : (c.rls?.mode || 'public-read'),
               ownerField: c.rls?.ownerField || 'userId',
-              requireAuthForWrite: typeof c.rls?.requireAuthForWrite === 'boolean' ? c.rls.requireAuthForWrite : true
+              requireAuthForWrite: typeof c.rls?.requireAuthForWrite === 'boolean' ? c.rls.requireAuthForWrite : true,
+              readRoles: Array.isArray(c.rls?.readRoles) ? c.rls.readRoles : [],
+              writeRoles: Array.isArray(c.rls?.writeRoles) ? c.rls.writeRoles : [],
+              deleteRoles: Array.isArray(c.rls?.deleteRoles) ? c.rls.deleteRoles : [],
+              bypassRoles: Array.isArray(c.rls?.bypassRoles) ? c.rls.bypassRoles : [],
             }
         }));
         if (isMounted) {
@@ -151,14 +163,33 @@ export default function Database() {
     return () => { isMounted = false; };
   }, [activeCollection, fetchData, setSearchParams, queryParams.page, queryParams.limit, queryParams.sort]);
 
+  const parseRoleList = (raw) =>
+    String(raw || '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+
   const handleSaveRls = async () => {
     try {
-      await api.patch(`/api/projects/${projectId}/collections/${activeCollection.name}/rls`, {
-        enabled: rlsEnabled, mode: rlsMode, ownerField: rlsOwnerField, requireAuthForWrite: true
-      });
+      const payload = {
+        enabled: rlsEnabled,
+        mode: rlsMode,
+        ownerField: rlsOwnerField,
+        requireAuthForWrite: true,
+        readRoles: parseRoleList(rlsReadRoles),
+        writeRoles: parseRoleList(rlsWriteRoles),
+        deleteRoles: parseRoleList(rlsDeleteRoles),
+        bypassRoles: parseRoleList(rlsBypassRoles),
+      };
+      await api.patch(`/api/projects/${projectId}/collections/${activeCollection.name}/rls`, payload);
+      setActiveCollection((prev) => (prev ? { ...prev, rls: { ...prev.rls, ...payload } } : prev));
+      setCollections((prev) => prev.map((c) => (c.name === activeCollection.name ? { ...c, rls: { ...c.rls, ...payload } } : c)));
       toast.success("RLS settings saved");
       return true;
-    } catch { toast.error("Failed to save RLS"); return false; }
+    } catch (err) {
+      toast.error(err?.response?.data?.error || "Failed to save RLS");
+      return false;
+    }
   };
 
   const handleDeleteRecord = async (id, isPermanent) => {
@@ -525,6 +556,25 @@ export default function Database() {
                                     <option key={f.key} value={f.key}>{f.key}</option>
                                 ))}
                           </select>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.65rem', color: 'var(--color-text-muted)', marginBottom: '3px', fontWeight: 600, textTransform: 'uppercase' }}>Read Roles (opt)</label>
+                          <input className="input-field" placeholder="e.g. manager, admin" value={rlsReadRoles} onChange={e => setRlsReadRoles(e.target.value)} style={{ width: '100%', height: '30px', fontSize: '0.72rem' }} />
+                        </div>
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.65rem', color: 'var(--color-text-muted)', marginBottom: '3px', fontWeight: 600, textTransform: 'uppercase' }}>Write Roles (opt)</label>
+                          <input className="input-field" placeholder="e.g. editor, admin" value={rlsWriteRoles} onChange={e => setRlsWriteRoles(e.target.value)} style={{ width: '100%', height: '30px', fontSize: '0.72rem' }} />
+                        </div>
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.65rem', color: 'var(--color-text-muted)', marginBottom: '3px', fontWeight: 600, textTransform: 'uppercase' }}>Delete Roles (opt)</label>
+                          <input className="input-field" placeholder="e.g. admin" value={rlsDeleteRoles} onChange={e => setRlsDeleteRoles(e.target.value)} style={{ width: '100%', height: '30px', fontSize: '0.72rem' }} />
+                        </div>
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.65rem', color: 'var(--color-text-muted)', marginBottom: '3px', fontWeight: 600, textTransform: 'uppercase' }}>Bypass Roles (opt)</label>
+                          <input className="input-field" placeholder="e.g. admin, super_admin" value={rlsBypassRoles} onChange={e => setRlsBypassRoles(e.target.value)} style={{ width: '100%', height: '30px', fontSize: '0.72rem' }} />
+                        </div>
                       </div>
                   </div>
               )}

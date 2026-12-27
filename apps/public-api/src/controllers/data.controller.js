@@ -4,7 +4,14 @@ const { Project } = require("@urbackend/common");
 const { getConnection } = require("@urbackend/common");
 const { getCompiledModel } = require("@urbackend/common");
 const { QueryEngine } = require("@urbackend/common");
-const { validateData, validateUpdateData, aggregateSchema, webhookQueue } = require("@urbackend/common");
+const {
+  validateData,
+  validateUpdateData,
+  validateAtomicUpdate,
+  hasUpdateOperators,
+  aggregateSchema,
+  webhookQueue,
+} = require("@urbackend/common");
 const { performance } = require('perf_hooks');
 const { z } = require("zod");
 const {
@@ -309,11 +316,13 @@ module.exports.getAllData = async (req, res, next) => {
         cursor: req.query.cursor || null,
         nextCursor,
         limit,
+        hasMore: nextCursor !== null,
       }
       : {
         total,
         page: parseInt(req.query.page, 10) || 1,
         limit,
+        hasMore: (parseInt(req.query.page, 10) || 1) * limit < total,
       };
 
     return new ApiResponse({
@@ -475,7 +484,7 @@ module.exports.aggregateData = async (req, res, next) => {
   }
 };
 
-// UPDATE DATA
+// UPDATE DATA (supports plain partial updates AND atomic operators: $set, $inc, $unset, $push, $pull, $addToSet)
 module.exports.updateSingleData = async (req, res, next) => {
   try {
     const { collectionName, id } = req.params;
@@ -500,37 +509,86 @@ module.exports.updateSingleData = async (req, res, next) => {
     );
 
     const schemaRules = collectionConfig.model;
-    const { error: validationError, updateData } = validateUpdateData(
-      incomingData,
-      schemaRules,
-    );
+    const isOperatorUpdate = hasUpdateOperators(incomingData);
 
-    if (validationError)
-      return next(new AppError(400, validationError));
+    let mongoUpdate;
+    let isIncOnly = false;
+    if (isOperatorUpdate) {
+      const protectedFields = [];
+      if (req.keyRole !== 'secret' && collectionConfig.rls?.enabled) {
+        const ownerField = collectionConfig.rls.ownerField || 'userId';
+        protectedFields.push(ownerField);
+      }
 
-    // Prevent manual injection of soft-delete fields
-    delete updateData.isDeleted;
-    delete updateData.deletedAt;
+      const { error: opError, updateDoc } = validateAtomicUpdate(
+        incomingData,
+        schemaRules,
+        { protectedFields },
+      );
+      if (opError) {
+        return next(new AppError(400, opError));
+      }
 
-    const sanitizedData = sanitize(updateData);
+      mongoUpdate = {};
+      for (const [op, opPayload] of Object.entries(updateDoc)) {
+        if (op === '$push' || op === '$addToSet') {
+          const sanitizedOp = {};
+          for (const [fieldKey, val] of Object.entries(opPayload)) {
+            if (val && typeof val === 'object' && !Array.isArray(val) && Array.isArray(val.$each)) {
+              sanitizedOp[fieldKey] = { $each: val.$each.map((item) => (typeof item === 'object' && item !== null ? sanitize(item) : item)) };
+            } else {
+              sanitizedOp[fieldKey] = typeof val === 'object' && val !== null && !Array.isArray(val) ? sanitize(val) : val;
+            }
+          }
+          mongoUpdate[op] = sanitizedOp;
+        } else {
+          mongoUpdate[op] = sanitize(opPayload);
+        }
+      }
+
+      const ops = Object.keys(mongoUpdate);
+      isIncOnly = ops.length === 1 && ops[0] === '$inc';
+    } else {
+      const { error: validationError, updateData } = validateUpdateData(
+        incomingData,
+        schemaRules,
+      );
+
+      if (validationError)
+        return next(new AppError(400, validationError));
+
+      // Prevent manual injection of soft-delete fields
+      delete updateData.isDeleted;
+      delete updateData.deletedAt;
+
+      const sanitizedData = sanitize(updateData);
+      mongoUpdate = { $set: sanitizedData };
+    }
 
     const baseFilter = req.rlsFilter && typeof req.rlsFilter === 'object' ? req.rlsFilter : {};
     const queryFilter = { $and: [{ _id: id }, { isDeleted: { $ne: true } }, baseFilter] };
 
     let result;
 
-    // Only enforce quota for internal databases
-    if (!project.resources.db.isExternal) {
+    // Only enforce quota for internal databases (skip extra pre-read on pure numeric $inc hot path)
+    if (!project.resources.db.isExternal && !isIncOnly) {
       // 1. Fetch existing doc securely
       const existingDoc = await Model.findOne(queryFilter).lean();
       if (!existingDoc) {
         return next(new AppError(404, "Document not found."));
       }
 
-      // 2. Calculate sizes
+      // 2. Calculate sizes (approximate upper bound for operator updates)
       const oldSize = mongoose.mongo.BSON.calculateObjectSize(existingDoc);
-      const simulatedNewDoc = { ...existingDoc, ...sanitizedData };
-      const newSize = mongoose.mongo.BSON.calculateObjectSize(simulatedNewDoc);
+      const setPayload = mongoUpdate.$set || {};
+      const simulatedNewDoc = { ...existingDoc, ...setPayload };
+      let newSize = mongoose.mongo.BSON.calculateObjectSize(simulatedNewDoc);
+      if (mongoUpdate.$push) {
+        newSize += mongoose.mongo.BSON.calculateObjectSize(mongoUpdate.$push);
+      }
+      if (mongoUpdate.$addToSet) {
+        newSize += mongoose.mongo.BSON.calculateObjectSize(mongoUpdate.$addToSet);
+      }
       const sizeDelta = newSize - oldSize;
 
       // 3. Enforce quota if size is increasing
@@ -540,23 +598,31 @@ module.exports.updateSingleData = async (req, res, next) => {
         }
       }
 
-      // 4. Update the document
+      // 4. Update the document atomically
       result = await Model.findOneAndUpdate(
         queryFilter,
-        { $set: sanitizedData },
+        mongoUpdate,
         { new: true, runValidators: true },
       ).lean();
 
-      // 5. Apply the delta (positive or negative) atomically
-      await Project.findByIdAndUpdate(
-        project._id,
-        { $inc: { databaseUsed: sizeDelta } }
-      );
+      if (!result) {
+        return next(new AppError(404, "Document not found."));
+      }
+
+      // 5. Apply actual delta atomically
+      const actualNewSize = mongoose.mongo.BSON.calculateObjectSize(result);
+      const actualDelta = actualNewSize - oldSize;
+      if (actualDelta !== 0) {
+        await Project.findByIdAndUpdate(
+          project._id,
+          { $inc: { databaseUsed: actualDelta } }
+        );
+      }
     } else {
-      // External DB Flow (No quota checks)
+      // External DB or pure atomic $inc (no size growth)
       result = await Model.findOneAndUpdate(
         queryFilter,
-        { $set: sanitizedData },
+        mongoUpdate,
         { new: true, runValidators: true },
       ).lean();
 
@@ -581,6 +647,134 @@ module.exports.updateSingleData = async (req, res, next) => {
     }
 
     return next(new AppError(500, "An error occurred while processing your request"));
+  }
+};
+
+// ATOMIC UPSERT DATA
+module.exports.upsertData = async (req, res, next) => {
+  try {
+    const { collectionName } = req.params;
+    const project = req.project;
+    const { filter, data } = req.body || {};
+
+    if (!filter || typeof filter !== 'object' || Array.isArray(filter) || Object.keys(filter).length === 0) {
+      return next(new AppError(400, "Upsert requires a non-empty 'filter' object."));
+    }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      return next(new AppError(400, "Upsert requires a 'data' object."));
+    }
+
+    const unsafeFilterKey = Object.keys(filter).find(
+      (k) => k.startsWith('$') || k === 'isDeleted' || k === 'deletedAt' || k.includes('.') || k === '__proto__' || k === 'constructor' || k === 'prototype',
+    );
+    if (unsafeFilterKey) {
+      return next(new AppError(400, `Invalid filter field '${unsafeFilterKey}'.`));
+    }
+
+    const collectionConfig = project.collections.find((c) => c.name === collectionName);
+    if (!collectionConfig) {
+      return next(new AppError(404, "Collection not found"));
+    }
+
+    const safeFilter = sanitize(filter);
+    delete safeFilter.isDeleted;
+    delete safeFilter.deletedAt;
+
+    const rlsBaseFilter = req.rlsFilter && typeof req.rlsFilter === 'object' ? req.rlsFilter : {};
+    const mergedFilter = {
+      ...safeFilter,
+      ...rlsBaseFilter,
+      isDeleted: { $ne: true },
+    };
+
+    const schemaRules = collectionConfig.model;
+    const isOpData = hasUpdateOperators(data);
+    let updateDoc;
+
+    if (isOpData) {
+      const protectedFields = [];
+      if (req.keyRole !== 'secret' && collectionConfig.rls?.enabled) {
+        protectedFields.push(collectionConfig.rls.ownerField || 'userId');
+      }
+      const { error: opError, updateDoc: validatedOps } = validateAtomicUpdate(data, schemaRules, { protectedFields });
+      if (opError) return next(new AppError(400, opError));
+      updateDoc = {};
+      for (const [op, opPayload] of Object.entries(validatedOps)) {
+        updateDoc[op] = sanitize(opPayload);
+      }
+      if (Object.keys(rlsBaseFilter).length > 0) {
+        updateDoc.$setOnInsert = { ...safeFilter, ...rlsBaseFilter };
+      } else {
+        updateDoc.$setOnInsert = { ...safeFilter };
+      }
+    } else {
+      const { error: validationError, updateData } = validateUpdateData(data, schemaRules);
+      if (validationError) return next(new AppError(400, validationError));
+      delete updateData.isDeleted;
+      delete updateData.deletedAt;
+      const sanitizedData = sanitize(updateData);
+      updateDoc = {
+        $set: sanitizedData,
+        $setOnInsert: { ...safeFilter, ...rlsBaseFilter },
+      };
+      // Avoid conflict between $set and $setOnInsert for the same key
+      for (const key of Object.keys(updateDoc.$set)) {
+        if (Object.prototype.hasOwnProperty.call(updateDoc.$setOnInsert, key)) {
+          delete updateDoc.$setOnInsert[key];
+        }
+      }
+      if (Object.keys(updateDoc.$setOnInsert).length === 0) {
+        delete updateDoc.$setOnInsert;
+      }
+    }
+
+    const connection = await getConnection(project._id);
+    const Model = getCompiledModel(
+      connection,
+      collectionConfig,
+      project._id,
+      project.resources.db.isExternal,
+    );
+
+    const existing = await Model.findOne(mergedFilter).lean();
+    if (!existing && !project.resources.db.isExternal) {
+      const estimatedSize = mongoose.mongo.BSON.calculateObjectSize({ ...safeFilter, ...(updateDoc.$set || {}) });
+      if ((project.databaseUsed || 0) + estimatedSize > project.databaseLimit) {
+        return next(new AppError(403, "Database limit exceeded."));
+      }
+    }
+
+    const result = await Model.findOneAndUpdate(
+      mergedFilter,
+      updateDoc,
+      { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true },
+    ).lean();
+
+    if (!project.resources.db.isExternal && result) {
+      const oldSize = existing ? mongoose.mongo.BSON.calculateObjectSize(existing) : 0;
+      const newSize = mongoose.mongo.BSON.calculateObjectSize(result);
+      const delta = newSize - oldSize;
+      if (delta !== 0) {
+        await Project.updateOne({ _id: project._id }, { $inc: { databaseUsed: delta } });
+      }
+    }
+
+    await webhookQueue.add('trigger-webhook', {
+      projectId: project._id,
+      event: existing ? 'document.updated' : 'document.inserted',
+      collection: collectionName,
+      payload: result,
+    }, { removeOnComplete: true });
+
+    return new ApiResponse(result, existing ? "Updated" : "Created").send(res, existing ? 200 : 201);
+  } catch (err) {
+    if (process.env.NODE_ENV !== 'test') {
+      console.error(err);
+    }
+    if (isDuplicateKeyError(err)) {
+      return next(new AppError(409, "Duplicate value violates unique constraint."));
+    }
+    return next(new AppError(500, "Failed to upsert document."));
   }
 };
 

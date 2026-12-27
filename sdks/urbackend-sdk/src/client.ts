@@ -6,6 +6,8 @@ import { StorageModule } from './modules/storage';
 import { SchemaModule } from './modules/schema';
 import { MailModule } from './modules/mail';
 
+const SDK_VERSION = '0.4.8';
+
 export class UrBackendClient {
   private apiKey: string;
   private baseUrl: string;
@@ -22,7 +24,7 @@ export class UrBackendClient {
     }
 
     this.apiKey = config.apiKey;
-    this.baseUrl = config.baseUrl || 'https://api.ub.bitbros.in';
+    this.baseUrl = config.baseUrl || 'https://api.urbackend.in';
     this.headers = config.headers || {};
 
     if (typeof window !== 'undefined' && this.apiKey.startsWith('sk_live_')) {
@@ -86,7 +88,7 @@ export class UrBackendClient {
     const url = `${this.baseUrl}${path}`;
     const headers: Record<string, string> = {
       'x-api-key': this.apiKey,
-      'User-Agent': `urbackend-sdk-js/0.4.2`,
+      'User-Agent': `urbackend-sdk-js/${SDK_VERSION}`,
       ...this.headers,
     };
 

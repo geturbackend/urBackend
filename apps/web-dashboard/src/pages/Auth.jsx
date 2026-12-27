@@ -365,6 +365,17 @@ export default function Auth() {
                             <UserTable 
                                 users={filteredUsers}
                                 isViewer={isViewer}
+                                availableRoles={project?.authConfig?.roles || ['user', 'admin']}
+                                defaultRole={project?.authConfig?.defaultRole || 'user'}
+                                onChangeRole={async (userId, nextRole) => {
+                                    try {
+                                        await api.patch(`/api/projects/${projectId}/admin/users/${userId}/role`, { role: nextRole });
+                                        setUsers(prev => normalizeUsersResponse(prev).map(u => u._id === userId ? { ...u, role: nextRole } : u));
+                                        toast.success(`Role updated to '${nextRole}'`);
+                                    } catch (err) {
+                                        toast.error(err.response?.data?.message || err.response?.data?.error || 'Failed to update role');
+                                    }
+                                }}
                                 onOpenSessions={handleOpenSessions}
                                 onEdit={handleEditUser}
                                 onResetPassword={(u) => { setResetPasswordUser(u); setNewPassword(''); }}
