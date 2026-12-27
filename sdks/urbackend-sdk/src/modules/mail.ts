@@ -1,5 +1,5 @@
 import { UrBackendClient } from '../client';
-import { MailLogsResponse, SendMailPayload, SendMailResponse } from '../types';
+import { MailLogsResponse, SendBatchMailPayload, SendMailPayload, SendMailResponse } from '../types';
 
 /**
  * Module for handling email operations in urBackend
@@ -87,9 +87,10 @@ export class MailModule {
   }
 
   /**
-   * Sends a batch of emails in a single request (requires Secret Key).
+   * Sends a batch of direct emails in a single request (requires Secret Key).
+   * Template fields are not supported on batch sends.
    */
-  public async sendBatch(payloads: SendMailPayload[]): Promise<unknown[]> {
+  public async sendBatch(payloads: SendBatchMailPayload[]): Promise<unknown[]> {
     return this.client.request<unknown[]>('POST', '/api/mail/send-batch', {
       body: payloads,
     });

@@ -170,6 +170,9 @@ export default function Database() {
       .filter(Boolean);
 
   const handleSaveRls = async () => {
+    const targetCollectionName = activeCollection?.name;
+    const targetCollectionId = activeCollection?._id || targetCollectionName;
+    if (!targetCollectionName) return false;
     try {
       const payload = {
         enabled: rlsEnabled,
@@ -181,9 +184,18 @@ export default function Database() {
         deleteRoles: parseRoleList(rlsDeleteRoles),
         bypassRoles: parseRoleList(rlsBypassRoles),
       };
-      await api.patch(`/api/projects/${projectId}/collections/${activeCollection.name}/rls`, payload);
-      setActiveCollection((prev) => (prev ? { ...prev, rls: { ...prev.rls, ...payload } } : prev));
-      setCollections((prev) => prev.map((c) => (c.name === activeCollection.name ? { ...c, rls: { ...c.rls, ...payload } } : c)));
+      await api.patch(`/api/projects/${projectId}/collections/${targetCollectionName}/rls`, payload);
+      setActiveCollection((prev) => {
+        if (!prev) return prev;
+        const prevId = prev._id || prev.name;
+        return prevId === targetCollectionId ? { ...prev, rls: { ...prev.rls, ...payload } } : prev;
+      });
+      setCollections((prev) =>
+        prev.map((c) => {
+          const cId = c._id || c.name;
+          return cId === targetCollectionId ? { ...c, rls: { ...c.rls, ...payload } } : c;
+        })
+      );
       toast.success("RLS settings saved");
       return true;
     } catch (err) {

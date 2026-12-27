@@ -26,10 +26,11 @@ jest.mock('@urbackend/common', () => {
         hashApiKey: jest.fn((key) => `hashed_${key}`),
         getProjectByApiKeyCache: jest.fn().mockResolvedValue(null),
         setProjectByApiKeyCache: jest.fn().mockResolvedValue(undefined),
+        deleteProjectByApiKeyCache: jest.fn().mockResolvedValue(undefined),
     };
 });
 
-const { hashApiKey, getProjectByApiKeyCache, setProjectByApiKeyCache, Project } = require('@urbackend/common');
+const { hashApiKey, getProjectByApiKeyCache, setProjectByApiKeyCache, deleteProjectByApiKeyCache, Project } = require('@urbackend/common');
 const verifyApiKey = require('../middlewares/verifyApiKey');
 
 // ---------------------------------------------------------------------------
@@ -42,6 +43,7 @@ function makeProject(overrides = {}) {
         owner: { isVerified: true },
         resources: { db: { isExternal: false }, storage: { isExternal: false } },
         allowedDomains: ['*'],
+        authConfig: { defaultRole: 'user', roles: ['user', 'admin'] },
         ...overrides,
     };
 }
@@ -197,7 +199,7 @@ describe('verifyApiKey middleware', () => {
         expect(Project.findOne).not.toHaveBeenCalled();
     });
 
-    test('selects allowPublicSignup from DB projection', async () => {
+    test('selects allowPublicSignup and authConfig from DB projection', async () => {
         const req = makeReq({ headers: { 'x-api-key': 'pk_live_somekey' } });
         const res = makeRes();
 
@@ -205,5 +207,20 @@ describe('verifyApiKey middleware', () => {
 
         expect(Project.findOne).toHaveBeenCalled();
         expect(mockSelect).toHaveBeenCalledWith(expect.stringContaining('allowPublicSignup'));
+        expect(mockSelect).toHaveBeenCalledWith(expect.stringContaining('authConfig'));
+    });
+
+    test('invalidates cached project entries missing authConfig and refetches', async () => {
+        const stale = makeProject();
+        delete stale.authConfig;
+        getProjectByApiKeyCache.mockResolvedValueOnce(stale);
+        const req = makeReq({ headers: { 'x-api-key': 'pk_live_stalecache' } });
+        const res = makeRes();
+
+        await verifyApiKey(req, res, next);
+
+        expect(deleteProjectByApiKeyCache).toHaveBeenCalledWith('pk_live_stalecache');
+        expect(Project.findOne).toHaveBeenCalled();
+        expect(next).toHaveBeenCalled();
     });
 });

@@ -64,6 +64,7 @@ export default function Auth() {
     const [resetPasswordUser, setResetPasswordUser] = useState(null);
     const [newPassword, setNewPassword] = useState('');
     const [isResetLoading, setIsResetLoading] = useState(false);
+    const [pendingRoleUserIds, setPendingRoleUserIds] = useState(() => new Set());
 
     const myMember = project?.members?.find(m => {
         const memberId = typeof m.user === 'object' ? m.user?._id : m.user;
@@ -367,13 +368,25 @@ export default function Auth() {
                                 isViewer={isViewer}
                                 availableRoles={project?.authConfig?.roles || ['user', 'admin']}
                                 defaultRole={project?.authConfig?.defaultRole || 'user'}
+                                pendingRoleUserIds={pendingRoleUserIds}
                                 onChangeRole={async (userId, nextRole) => {
+                                    setPendingRoleUserIds((prev) => {
+                                        const next = new Set(prev);
+                                        next.add(userId);
+                                        return next;
+                                    });
                                     try {
                                         await api.patch(`/api/projects/${projectId}/admin/users/${userId}/role`, { role: nextRole });
                                         setUsers(prev => normalizeUsersResponse(prev).map(u => u._id === userId ? { ...u, role: nextRole } : u));
                                         toast.success(`Role updated to '${nextRole}'`);
                                     } catch (err) {
                                         toast.error(err.response?.data?.message || err.response?.data?.error || 'Failed to update role');
+                                    } finally {
+                                        setPendingRoleUserIds((prev) => {
+                                            const next = new Set(prev);
+                                            next.delete(userId);
+                                            return next;
+                                        });
                                     }
                                 }}
                                 onOpenSessions={handleOpenSessions}

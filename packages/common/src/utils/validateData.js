@@ -245,8 +245,13 @@ function validateAtomicUpdate(incomingData, schemaRules = [], options = {}) {
             if (!fieldKey || fieldKey.startsWith('$') || fieldKey === '__proto__' || fieldKey === 'constructor' || fieldKey === 'prototype') {
                 return { error: `Invalid field name '${rawField}' in '${op}'.` };
             }
-            const rootField = fieldKey.split('.')[0];
-            if (protectedFields.has(fieldKey) || protectedFields.has(rootField)) {
+            const isProtectedPath = [...protectedFields].some(
+                (prot) =>
+                    fieldKey === prot ||
+                    fieldKey.startsWith(`${prot}.`) ||
+                    prot.startsWith(`${fieldKey}.`)
+            );
+            if (isProtectedPath) {
                 return { error: `Field '${fieldKey}' cannot be modified via '${op}'.` };
             }
 

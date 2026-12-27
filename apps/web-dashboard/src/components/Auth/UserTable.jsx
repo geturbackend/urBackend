@@ -6,6 +6,7 @@ const UserTable = ({
   isViewer,
   availableRoles = ['user', 'admin'],
   defaultRole = 'user',
+  pendingRoleUserIds,
   onChangeRole,
   onOpenSessions,
   onEdit,
@@ -54,6 +55,7 @@ const UserTable = ({
                   <select
                     aria-label={`Role for ${user.email}`}
                     value={user.role || defaultRole}
+                    disabled={pendingRoleUserIds?.has?.(user._id)}
                     onChange={(e) => onChangeRole(user._id, e.target.value)}
                     style={{
                       background: 'var(--color-bg-input)',
@@ -63,7 +65,8 @@ const UserTable = ({
                       padding: '2px 6px',
                       fontSize: '0.7rem',
                       height: '24px',
-                      cursor: 'pointer',
+                      cursor: pendingRoleUserIds?.has?.(user._id) ? 'wait' : 'pointer',
+                      opacity: pendingRoleUserIds?.has?.(user._id) ? 0.6 : 1,
                     }}
                   >
                     {Array.from(new Set([...availableRoles, user.role || defaultRole])).map((r) => (

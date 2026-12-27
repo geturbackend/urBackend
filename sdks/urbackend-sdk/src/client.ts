@@ -23,6 +23,11 @@ export class UrBackendClient {
       throw new Error('urbackend-sdk: apiKey is required to initialize the client.');
     }
 
+    /**
+     * Default host moved from `https://api.ub.bitbros.in` to `https://api.urbackend.in`.
+     * Cookie-only browser sessions tied to the legacy host cannot refresh on the new origin;
+     * either pass `baseUrl: 'https://api.ub.bitbros.in'` during migration or prompt users to sign in again.
+     */
     this.apiKey = config.apiKey;
     this.baseUrl = config.baseUrl || 'https://api.urbackend.in';
     this.headers = config.headers || {};

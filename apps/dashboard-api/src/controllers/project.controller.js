@@ -27,7 +27,7 @@ const { getConnection, getPublicIp, isSafeUri, createSafeLookup } = require("@ur
 const { getCompiledModel } = require("@urbackend/common");
 const { QueryEngine } = require("@urbackend/common");
 const { storageRegistry } = require("@urbackend/common");
-const { AppError, webhookQueue, enqueueCollectionCleanup, syncCollectionCleanup } = require("@urbackend/common");
+const { AppError, ApiResponse, webhookQueue, enqueueCollectionCleanup, syncCollectionCleanup } = require("@urbackend/common");
 const { resolveEffectivePlan } = require("@urbackend/common");
 const {
   deleteProjectByApiKeyCache,
@@ -3114,6 +3114,10 @@ module.exports.updateCollectionRls = async (req, res) => {
             { field: 'rls.mode',                 to: collection.rls.mode },
             { field: 'rls.ownerField',           to: collection.rls.ownerField },
             { field: 'rls.requireAuthForWrite',  to: collection.rls.requireAuthForWrite },
+            { field: 'rls.readRoles',            to: collection.rls.readRoles },
+            { field: 'rls.writeRoles',           to: collection.rls.writeRoles },
+            { field: 'rls.deleteRoles',          to: collection.rls.deleteRoles },
+            { field: 'rls.bypassRoles',          to: collection.rls.bypassRoles },
           ],
         });
         // --- End Config Audit Log ---
@@ -3130,16 +3134,16 @@ module.exports.updateCollectionRls = async (req, res) => {
     }
 };
 
-module.exports.updateAuthConfig = async (req, res) => {
+module.exports.updateAuthConfig = async (req, res, next) => {
     try {
         const { projectId } = req.params;
         const parsed = updateAuthConfigSchema.safeParse(req.body || {});
         if (!parsed.success) {
-            return res.status(400).json({ error: parsed.error.issues?.[0]?.message || "Invalid auth role config" });
+            return next(new AppError(400, parsed.error.issues?.[0]?.message || "Invalid auth role config"));
         }
 
         const project = await Project.findOne({ _id: projectId, ...getProjectAccessQuery(req.user._id) });
-        if (!project) return res.status(404).json({ error: "Project not found" });
+        if (!project) return next(new AppError(404, "Project not found"));
 
         const currentRoles = Array.isArray(project.authConfig?.roles) && project.authConfig.roles.length > 0
             ? project.authConfig.roles
@@ -3150,9 +3154,10 @@ module.exports.updateAuthConfig = async (req, res) => {
         const nextDefaultRole = parsed.data.defaultRole || project.authConfig?.defaultRole || nextRoles[0] || "user";
 
         if (!nextRoles.includes(nextDefaultRole)) {
-            return res.status(400).json({
-                error: `defaultRole '${nextDefaultRole}' must be included in roles (${nextRoles.join(', ')}).`,
-            });
+            return next(new AppError(
+                400,
+                `defaultRole '${nextDefaultRole}' must be included in roles (${nextRoles.join(', ')}).`,
+            ));
         }
 
         project.authConfig = {
@@ -3176,13 +3181,13 @@ module.exports.updateAuthConfig = async (req, res) => {
             ],
         });
 
-        return res.json({
-            message: "Auth role configuration updated",
-            authConfig: project.authConfig,
-        });
+        return new ApiResponse(
+            { authConfig: project.authConfig },
+            "Auth role configuration updated"
+        ).send(res, 200);
     } catch (err) {
         console.error(err);
-        return res.status(500).json({ error: "Failed to update auth role configuration" });
+        return next(new AppError(500, "Failed to update auth role configuration"));
     }
 };
 

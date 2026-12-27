@@ -43,6 +43,15 @@ describe('validateAtomicUpdate & hasUpdateOperators', () => {
         expect(
             validateAtomicUpdate({ $set: { ownerId: 'other' } }, schemaRules, { protectedFields: ['ownerId'] }).error
         ).toMatch(/cannot be modified/);
+        expect(
+            validateAtomicUpdate({ $set: { profile: { userId: 'other' } } }, schemaRules, { protectedFields: ['profile.userId'] }).error
+        ).toMatch(/cannot be modified/);
+        expect(
+            validateAtomicUpdate({ $set: { 'profile.userId': 'other' } }, schemaRules, { protectedFields: ['profile.userId'] }).error
+        ).toMatch(/cannot be modified/);
+        expect(
+            validateAtomicUpdate({ $set: { 'profile.displayName': 'Ok' } }, schemaRules, { protectedFields: ['profile.userId'] }).error
+        ).toBeUndefined();
     });
 
     test('validates $unset against required fields', () => {

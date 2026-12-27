@@ -408,3 +408,35 @@ test('upsert posts filter and data to /upsert endpoint', async () => {
     }),
   );
 });
+
+test('buildQueryString serializes Date filters as ISO strings', async () => {
+  const fetchMock = vi.fn().mockResolvedValue({
+    ok: true,
+    headers: new Headers({ 'content-type': 'application/json' }),
+    json: () => Promise.resolve({ success: true, data: { items: [] } }),
+  });
+  vi.stubGlobal('fetch', fetchMock);
+
+  const since = new Date('2026-12-01T00:00:00.000Z');
+  await client.db.getAll('events', { filter: { createdAt_gte: since } });
+
+  const sp = new URL(fetchMock.mock.calls[0][0] as string).searchParams;
+  expect(sp.get('createdAt_gte')).toBe('2026-12-01T00:00:00.000Z');
+});
+
+test('fetchAllPages strips stale cursor from params', async () => {
+  const fetchMock = vi.fn().mockResolvedValue({
+    ok: true,
+    headers: new Headers({ 'content-type': 'application/json' }),
+    json: () => Promise.resolve({
+      success: true,
+      data: { items: [{ _id: '1' }], total: 1, page: 1, limit: 10, hasMore: false },
+    }),
+  });
+  vi.stubGlobal('fetch', fetchMock);
+
+  await client.db.fetchAllPages('products', { cursor: 'stale_cursor' } as any, undefined, { pageSize: 10 });
+  const sp = new URL(fetchMock.mock.calls[0][0] as string).searchParams;
+  expect(sp.get('cursor')).toBeNull();
+  expect(sp.get('page')).toBe('1');
+});

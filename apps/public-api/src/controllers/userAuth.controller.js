@@ -246,6 +246,7 @@ const getSocialProviderConfig = async (projectId, provider) => {
         'collections',
         'jwtSecret',
         'isAuthEnabled',
+        'authConfig',
         'allowPublicSignup',
         `authProviders.${provider}.enabled`,
         `authProviders.${provider}.clientId`,
@@ -1795,7 +1796,7 @@ module.exports.refreshToken = async (req, res, next) => {
         await persistRefreshSession(session);
 
         const project = await Project.findById(session.projectId)
-            .select('name resources collections jwtSecret isAuthEnabled')
+            .select('name resources collections jwtSecret isAuthEnabled authConfig')
             .lean();
 
         if (!project || !project.isAuthEnabled) {

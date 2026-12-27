@@ -171,6 +171,20 @@ export interface SendMailPayload {
   html?: string;
 }
 
+/**
+ * Batch mail payload contract (`POST /api/mail/send-batch`):
+ * Direct mode only — requires `subject` and at least one of `html` or `text`.
+ * Template fields are not supported on batch sends.
+ */
+export type SendBatchMailPayload = {
+  to: string | string[];
+  replyTo?: string | string[];
+  subject: string;
+} & (
+  | { html: string; text?: string }
+  | { text: string; html?: string }
+);
+
 export interface SendMailResponse {
   id: string | null;
   provider: 'byok' | 'default';

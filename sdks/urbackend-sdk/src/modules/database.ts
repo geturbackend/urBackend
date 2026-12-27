@@ -180,11 +180,13 @@ export class DatabaseModule {
     const maxPages = Math.max(1, options.maxPages ?? 50);
     const pageSize = Math.max(1, Math.min(options.pageSize ?? 200, 1000));
     const allItems: T[] = [];
+    const safeParams: QueryParams = { ...params };
+    delete safeParams.cursor;
 
     for (let page = 1; page <= maxPages; page++) {
       const res = await this.getAllPaginated<T>(
         collection,
-        { ...params, page, limit: pageSize },
+        { ...safeParams, page, limit: pageSize },
         token
       );
       allItems.push(...res.items);
@@ -592,6 +594,8 @@ export class DatabaseModule {
 
           if (Array.isArray(fValue)) {
             searchParams.append(fKey, fValue.map((v) => String(v)).join(','));
+          } else if (fValue instanceof Date) {
+            searchParams.append(fKey, fValue.toISOString());
           } else if (typeof fValue === 'object') {
             Object.entries(fValue as Record<string, unknown>).forEach(([op, opVal]) => {
               if (opVal === undefined || opVal === null) return;

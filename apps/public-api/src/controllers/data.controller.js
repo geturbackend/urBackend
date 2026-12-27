@@ -278,7 +278,11 @@ module.exports.getAllData = async (req, res, next) => {
       return new ApiResponse({ count }, "Count fetched successfully.").send(res, 200);
     }
 
-    const features = new QueryEngine(Model.find(), req.query).filter();
+    const parsedLimit = parseInt(req.query.limit, 10);
+    const limit = Math.max(1, Math.min(Number.isNaN(parsedLimit) ? 100 : parsedLimit, 1000));
+    const normalizedQuery = { ...req.query, limit: String(limit) };
+
+    const features = new QueryEngine(Model.find(), normalizedQuery).filter();
 
     if (Object.keys(baseFilter).length > 0) {
       features.query = features.query.and([baseFilter]);
@@ -287,8 +291,6 @@ module.exports.getAllData = async (req, res, next) => {
    features.sort().limitFields().populate();
 
     const total = await features.count();
-    const parsedLimit = parseInt(req.query.limit, 10);
-    const limit = Math.max(1, Math.min(Number.isNaN(parsedLimit) ? 100 : parsedLimit, 1000));
 
     const useCursor = !!req.query.cursor;
     if (useCursor) {
@@ -737,21 +739,46 @@ module.exports.upsertData = async (req, res, next) => {
     );
 
     const existing = await Model.findOne(mergedFilter).lean();
-    if (!existing && !project.resources.db.isExternal) {
-      const estimatedSize = mongoose.mongo.BSON.calculateObjectSize({ ...safeFilter, ...(updateDoc.$set || {}) });
-      if ((project.databaseUsed || 0) + estimatedSize > project.databaseLimit) {
+    if (!project.resources.db.isExternal) {
+      const oldEstimatedSize = existing ? mongoose.mongo.BSON.calculateObjectSize(existing) : 0;
+      const baseCandidate = existing
+        ? { ...existing, ...(updateDoc.$set || {}) }
+        : { ...safeFilter, ...(updateDoc.$setOnInsert || {}), ...(updateDoc.$set || {}) };
+      let newEstimatedSize = mongoose.mongo.BSON.calculateObjectSize(baseCandidate);
+      if (updateDoc.$push) {
+        newEstimatedSize += mongoose.mongo.BSON.calculateObjectSize(updateDoc.$push);
+      }
+      if (updateDoc.$addToSet) {
+        newEstimatedSize += mongoose.mongo.BSON.calculateObjectSize(updateDoc.$addToSet);
+      }
+      const estimatedDelta = newEstimatedSize - oldEstimatedSize;
+      if (estimatedDelta > 0 && (project.databaseUsed || 0) + estimatedDelta > project.databaseLimit) {
         return next(new AppError(403, "Database limit exceeded."));
       }
     }
 
-    const result = await Model.findOneAndUpdate(
+    const writeMeta = await Model.findOneAndUpdate(
       mergedFilter,
       updateDoc,
-      { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true },
+      {
+        new: true,
+        upsert: true,
+        runValidators: true,
+        setDefaultsOnInsert: true,
+        includeResultMetadata: true,
+      },
     ).lean();
 
+    const result = writeMeta && Object.prototype.hasOwnProperty.call(writeMeta, 'value')
+      ? writeMeta.value
+      : writeMeta;
+    const wasUpdated =
+      writeMeta?.lastErrorObject?.updatedExisting !== undefined
+        ? Boolean(writeMeta.lastErrorObject.updatedExisting)
+        : Boolean(existing);
+
     if (!project.resources.db.isExternal && result) {
-      const oldSize = existing ? mongoose.mongo.BSON.calculateObjectSize(existing) : 0;
+      const oldSize = wasUpdated && existing ? mongoose.mongo.BSON.calculateObjectSize(existing) : 0;
       const newSize = mongoose.mongo.BSON.calculateObjectSize(result);
       const delta = newSize - oldSize;
       if (delta !== 0) {
@@ -761,12 +788,12 @@ module.exports.upsertData = async (req, res, next) => {
 
     await webhookQueue.add('trigger-webhook', {
       projectId: project._id,
-      event: existing ? 'document.updated' : 'document.inserted',
+      event: wasUpdated ? 'document.updated' : 'document.inserted',
       collection: collectionName,
       payload: result,
     }, { removeOnComplete: true });
 
-    return new ApiResponse(result, existing ? "Updated" : "Created").send(res, existing ? 200 : 201);
+    return new ApiResponse(result, wasUpdated ? "Updated" : "Created").send(res, wasUpdated ? 200 : 201);
   } catch (err) {
     if (process.env.NODE_ENV !== 'test') {
       console.error(err);

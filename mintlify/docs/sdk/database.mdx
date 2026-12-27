@@ -84,9 +84,9 @@ Use `token` for private-mode reads when using publishable keys. Raw API returns 
 
 ---
 
-## getAllPaginated & fetchAllPages
+## `getAllPaginated` & `fetchAllPages`
 
-Use `getAllPaginated` when you need pagination metadata (`total`, `page`, `limit`, `hasMore`, `nextCursor`) alongside `items`. Use `fetchAllPages` to automatically iterate across pages without hand-rolling loops.
+Use `getAllPaginated` when you need pagination metadata (`total`, `page`, `limit`, `hasMore`, `nextCursor`) alongside `items`. Use `fetchAllPages` to iterate across pages automatically without hand-rolling loops.
 
 ```typescript
 const page1 = await client.db.getAllPaginated<Product>('products', { page: 1, limit: 50 });
@@ -107,22 +107,22 @@ Raw API response shape:
 
 ---
 
-## findOne & exists
+## `findOne` & `exists`
 
-Fetch the first matching document (returns `null` if none found) or check existence without downloading an entire collection.
+Fetch the first matching document (returns `null` if none match) or check existence without downloading an entire collection.
 
 ```typescript
 const qr = await client.db.findOne<QrCode>('qr_codes', { short_code: 'abc123' });
 const taken = await client.db.exists('qr_codes', { short_code: 'abc123' });
 ```
 
-Operator filters are supported as suffixes (`price_gt: 100`), arrays (`status_in: ['active', 'paused']`), or nested objects (`total_scans: { gte: 10, lt: 100 }`).
+Pass operator filters as suffixes (`price_gt: 100`), arrays (`status_in: ['active', 'paused']`), or nested objects (`total_scans: { gte: 10, lt: 100 }`).
 
 ---
 
-## aggregate
+## `aggregate`
 
-Run a MongoDB aggregation pipeline (`POST /api/data/:collection/aggregate`). Stages `$out` and `$merge` are blocked for safety.
+Run a MongoDB aggregation pipeline (`POST /api/data/:collection/aggregate`). The API blocks `$out` and `$merge` stages for safety.
 
 ```typescript
 const stats = await client.db.aggregate<{ _id: string; count: number }>('qr_scans', [
@@ -132,9 +132,9 @@ const stats = await client.db.aggregate<{ _id: string; count: number }>('qr_scan
 
 ---
 
-## increment & atomic update operators
+## `increment` & atomic update operators
 
-`patch` supports both plain partial updates and allowlisted atomic MongoDB operators: `$set`, `$inc`, `$unset`, `$push`, `$pull`, and `$addToSet`. Protected fields (`_id`, `isDeleted`, `deletedAt`, and RLS `ownerField` under publishable keys) cannot be mutated.
+Use `patch` with either plain partial updates or allowlisted atomic MongoDB operators: `$set`, `$inc`, `$unset`, `$push`, `$pull`, and `$addToSet`. You cannot mutate protected fields (`_id`, `isDeleted`, `deletedAt`, and RLS `ownerField` under publishable keys).
 
 ```typescript
 // Atomic counter (no race condition, no read-before-write)
@@ -149,7 +149,7 @@ await client.db.patch('posts', postId, {
 
 ---
 
-## upsert
+## `upsert`
 
 Atomically update the first matching document or insert a new one (`POST /api/data/:collection/upsert`).
 
