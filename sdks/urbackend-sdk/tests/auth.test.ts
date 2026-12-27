@@ -149,7 +149,7 @@ test('refreshToken(token) uses header mode', async () => {
 
 test('socialStart returns correct URL', () => {
   const url = client.auth.socialStart('github');
-  expect(url).toBe('https://api.ub.bitbros.in/api/userAuth/social/github/start?key=pk_live_test');
+  expect(url).toBe('https://api.urbackend.in/api/userAuth/social/github/start?key=pk_live_test');
 });
 
 test('publicProfile calls correct endpoint', async () => {
@@ -165,5 +165,63 @@ test('publicProfile calls correct endpoint', async () => {
   expect(fetchMock).toHaveBeenCalledWith(
     expect.stringContaining('/api/userAuth/public/yash'),
     expect.any(Object),
+  );
+});
+
+test('requestPasswordReset sends POST to /api/userAuth/request-password-reset', async () => {
+  const fetchMock = vi.fn().mockResolvedValue({
+    ok: true,
+    headers: new Headers({ 'content-type': 'application/json' }),
+    json: () => Promise.resolve({ success: true, data: { message: 'OTP sent' } }),
+  });
+  vi.stubGlobal('fetch', fetchMock);
+
+  const res = await client.auth.requestPasswordReset({ email: 'user@example.com' });
+  expect(res).toEqual({ message: 'OTP sent' });
+  expect(fetchMock).toHaveBeenCalledWith(
+    expect.stringContaining('/api/userAuth/request-password-reset'),
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ email: 'user@example.com' }),
+    }),
+  );
+});
+
+test('resetPassword sends POST to /api/userAuth/reset-password', async () => {
+  const fetchMock = vi.fn().mockResolvedValue({
+    ok: true,
+    headers: new Headers({ 'content-type': 'application/json' }),
+    json: () => Promise.resolve({ success: true, data: { message: 'Password reset' } }),
+  });
+  vi.stubGlobal('fetch', fetchMock);
+
+  const payload = { email: 'user@example.com', otp: '123456', newPassword: 'NewStrongPassword1!' };
+  const res = await client.auth.resetPassword(payload);
+  expect(res).toEqual({ message: 'Password reset' });
+  expect(fetchMock).toHaveBeenCalledWith(
+    expect.stringContaining('/api/userAuth/reset-password'),
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  );
+});
+
+test('setUserRole sends PATCH to admin role endpoint', async () => {
+  const fetchMock = vi.fn().mockResolvedValue({
+    ok: true,
+    headers: new Headers({ 'content-type': 'application/json' }),
+    json: () => Promise.resolve({ success: true, data: { userId: 'u1', role: 'admin' } }),
+  });
+  vi.stubGlobal('fetch', fetchMock);
+
+  const res = await client.auth.setUserRole('u1', 'admin');
+  expect(res).toEqual({ userId: 'u1', role: 'admin' });
+  expect(fetchMock).toHaveBeenCalledWith(
+    expect.stringContaining('/api/userAuth/admin/users/u1/role'),
+    expect.objectContaining({
+      method: 'PATCH',
+      body: JSON.stringify({ role: 'admin' }),
+    }),
   );
 });

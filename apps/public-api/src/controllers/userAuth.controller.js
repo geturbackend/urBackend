@@ -8,8 +8,8 @@ const {Project} = require('@urbackend/common');
 const { authEmailQueue } = require('@urbackend/common');
 const { checkLockout, recordFailedAttempt, clearLockout } = require('@urbackend/common');
 const { AppError, ApiResponse } = require('@urbackend/common');
-const { getRefreshSession, persistRefreshSession, revokeSessionChain } = require('@urbackend/common');
-const { loginSchema, userSignupSchema, resetPasswordSchema, onlyEmailSchema, verifyOtpSchema, changePasswordSchema, sanitize } = require('@urbackend/common');
+const { getRefreshSession, persistRefreshSession, revokeSessionChain, revokeAllUserSessions } = require('@urbackend/common');
+const { loginSchema, userSignupSchema, resetPasswordSchema, onlyEmailSchema, verifyOtpSchema, changePasswordSchema, roleSlugSchema, sanitize } = require('@urbackend/common');
 const { getConnection } = require('@urbackend/common');
 const { getCompiledModel } = require('@urbackend/common');
 const { decrypt } = require('@urbackend/common');
@@ -246,6 +246,7 @@ const getSocialProviderConfig = async (projectId, provider) => {
         'collections',
         'jwtSecret',
         'isAuthEnabled',
+        'authConfig',
         'allowPublicSignup',
         `authProviders.${provider}.enabled`,
         `authProviders.${provider}.clientId`,
@@ -929,9 +930,12 @@ module.exports.handleSocialAuthCallback = async (req, res, next) => {
             profile,
         });
 
+        const defaultRole = project?.authConfig?.defaultRole || 'user';
+        const resolvedRole = typeof user?.role === 'string' && user.role.trim() ? user.role.trim() : defaultRole;
         const issuedTokens = await issueAuthTokens({
             project,
             userId: user._id,
+            role: resolvedRole,
             req,
             res,
         });
@@ -1075,13 +1079,19 @@ module.exports.signup = async (req, res, next) => {
 
         const otp = crypto.randomInt(100000, 1000000).toString();
 
+        // Prevent self-assigning role during public signup
+        const safeOtherData = { ...otherData };
+        delete safeOtherData.role;
+        const defaultRole = project?.authConfig?.defaultRole || 'user';
+
         const newUserPayload = buildAuthUserPayload(
             usersColConfig,
             {
                 email: normalizedEmail,
                 password,
                 username,
-                ...otherData
+                ...safeOtherData,
+                role: defaultRole
             },
             hashedPassword,
             false
@@ -1112,6 +1122,7 @@ module.exports.signup = async (req, res, next) => {
         const issuedTokens = await issueAuthTokens({
             project,
             userId: result._id,
+            role: result?.role || defaultRole,
             req,
             res
         });
@@ -1218,9 +1229,12 @@ module.exports.login = async (req, res, next) => {
             console.error('[login-lockout] clearLockout failed:', clearErr?.message || clearErr);
         }
 
+        const defaultRole = project?.authConfig?.defaultRole || 'user';
+        const userRole = typeof user?.role === 'string' && user.role.trim() ? user.role.trim() : defaultRole;
         const issuedTokens = await issueAuthTokens({
             project,
             userId: user._id,
+            role: userRole,
             req,
             res
         });
@@ -1269,6 +1283,11 @@ module.exports.me = async (req, res, next) => {
 
             const deletedMsg = checkUserSoftDeleted(user);
             if (deletedMsg) return next(new AppError(403, deletedMsg));
+
+            const defaultRole = project?.authConfig?.defaultRole || 'user';
+            if (!user.role) {
+                user.role = defaultRole;
+            }
 
             res.json(user);
 
@@ -1623,7 +1642,8 @@ module.exports.updateProfile = async (req, res, next) => {
             'email',
             'emailVerified',
             'isVerified',
-            'isverified'
+            'isverified',
+            'role'
         ];
 
         const allowedFields = (usersColConfig?.model || [])
@@ -1776,7 +1796,7 @@ module.exports.refreshToken = async (req, res, next) => {
         await persistRefreshSession(session);
 
         const project = await Project.findById(session.projectId)
-            .select('name resources collections jwtSecret isAuthEnabled')
+            .select('name resources collections jwtSecret isAuthEnabled authConfig')
             .lean();
 
         if (!project || !project.isAuthEnabled) {
@@ -1794,7 +1814,7 @@ module.exports.refreshToken = async (req, res, next) => {
 
         const user = await Model.findOne(
             { _id: new mongoose.Types.ObjectId(session.userId) },
-            { _id: 1, isDeleted: 1, deletedAt: 1 }
+            { _id: 1, role: 1, isDeleted: 1, deletedAt: 1 }
         ).lean();
         if (!user) {
             await revokeSessionChain(session.tokenId);
@@ -1809,9 +1829,12 @@ module.exports.refreshToken = async (req, res, next) => {
             return next(new AppError(403, deletedMsg));
         }
 
+        const defaultRole = project?.authConfig?.defaultRole || 'user';
+        const userRole = typeof user?.role === 'string' && user.role.trim() ? user.role.trim() : defaultRole;
         const newTokens = await issueAuthTokens({
             project,
             userId: user._id,
+            role: userRole,
             req,
             res,
             rotatedFrom: session.tokenId
@@ -1922,6 +1945,66 @@ module.exports.updateAdminUser = async (req, res, next) => {
     } catch (err) {
         console.error(err);
         return next(new AppError(500, "An error occurred"));
+    }
+};
+
+/**
+ * Assigns a role to a project user (requires Secret Key `sk_live_...`).
+ * Revokes active refresh sessions for that user so the new role takes effect on refresh.
+ * @route PATCH /api/userAuth/admin/users/:userId/role
+ */
+module.exports.setUserRoleAdmin = async (req, res, next) => {
+    try {
+        const project = req.project;
+        const { userId } = req.params;
+        const { role } = req.body || {};
+
+        if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
+            return next(new AppError(400, "Invalid user ID."));
+        }
+
+        const parsedRole = roleSlugSchema.safeParse(role);
+        if (!parsedRole.success) {
+            return next(new AppError(400, parsedRole.error.issues?.[0]?.message || "Invalid role name."));
+        }
+        const nextRole = parsedRole.data;
+
+        const configuredRoles = Array.isArray(project?.authConfig?.roles) && project.authConfig.roles.length > 0
+            ? project.authConfig.roles
+            : null;
+        if (configuredRoles && !configuredRoles.includes(nextRole)) {
+            return next(new AppError(400, `Role '${nextRole}' is not allowed. Allowed roles: ${configuredRoles.join(', ')}`));
+        }
+
+        const usersColConfig = project.collections.find((c) => c.name === 'users');
+        if (!usersColConfig) {
+            return next(new AppError(404, "Auth collection not found"));
+        }
+
+        const connection = await getConnection(project._id);
+        const Model = getCompiledModel(connection, usersColConfig, project._id, project.resources.db.isExternal);
+
+        const updated = await Model.findOneAndUpdate(
+            { _id: new mongoose.Types.ObjectId(userId), isDeleted: { $ne: true } },
+            { $set: { role: nextRole } },
+            { new: true, runValidators: false, projection: { password: 0 } }
+        ).lean();
+
+        if (!updated) {
+            return next(new AppError(404, "User not found"));
+        }
+
+        // Revoke active refresh sessions so stale role tokens cannot be refreshed
+        if (typeof revokeAllUserSessions === 'function') {
+            await revokeAllUserSessions(project._id, userId).catch((revErr) => {
+                console.error('[rbac] Failed to revoke user sessions after role update:', revErr?.message || revErr);
+            });
+        }
+
+        return new ApiResponse({ userId: String(updated._id), role: nextRole }, "User role updated successfully.").send(res, 200);
+    } catch (err) {
+        console.error(err);
+        return next(new AppError(500, "Failed to update user role"));
     }
 };
 

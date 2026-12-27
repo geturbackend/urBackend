@@ -16,6 +16,7 @@ const ALLOWED_CATEGORIES = new Set([
   'auth',
   'public_signup',
   'auth_providers',
+  'auth_roles',
   'allowed_domains',
   'byod_db',
   'byod_storage',

@@ -12,6 +12,7 @@ const {
   editCollectionSchema,
   updateExternalConfigSchema,
   updateAuthProvidersSchema,
+  updateAuthConfigSchema,
   sanitizeObjectId,
   sanitizeNonEmptyString,
 } = require("@urbackend/common");
@@ -26,7 +27,7 @@ const { getConnection, getPublicIp, isSafeUri, createSafeLookup } = require("@ur
 const { getCompiledModel } = require("@urbackend/common");
 const { QueryEngine } = require("@urbackend/common");
 const { storageRegistry } = require("@urbackend/common");
-const { AppError, webhookQueue, enqueueCollectionCleanup, syncCollectionCleanup } = require("@urbackend/common");
+const { AppError, ApiResponse, webhookQueue, enqueueCollectionCleanup, syncCollectionCleanup } = require("@urbackend/common");
 const { resolveEffectivePlan } = require("@urbackend/common");
 const {
   deleteProjectByApiKeyCache,
@@ -3006,7 +3007,16 @@ module.exports.updateAuthProviders = async (req, res) => {
 module.exports.updateCollectionRls = async (req, res) => {
     try {
         const { projectId, collectionName } = req.params;
-        const { enabled, mode, ownerField, requireAuthForWrite } = req.body || {};
+        const {
+            enabled,
+            mode,
+            ownerField,
+            requireAuthForWrite,
+            readRoles,
+            writeRoles,
+            deleteRoles,
+            bypassRoles,
+        } = req.body || {};
 
         const project = await Project.findOne({ _id: projectId, ...getProjectAccessQuery(req.user._id) });
         if (!project) return res.status(404).json({ error: "Project not found" });
@@ -3047,13 +3057,44 @@ module.exports.updateCollectionRls = async (req, res) => {
             });
         }
 
+        const ROLE_SLUG_RE = /^[a-z][a-z0-9_-]{0,31}$/;
+        const sanitizeRoleList = (incoming, existing, fieldLabel) => {
+            if (incoming === undefined) return Array.isArray(existing) ? existing : [];
+            if (!Array.isArray(incoming) || incoming.length > 20) {
+                throw new Error(`${fieldLabel} must be an array of up to 20 role names.`);
+            }
+            const normalized = [];
+            for (const raw of incoming) {
+                const role = String(raw || '').trim().toLowerCase();
+                if (!ROLE_SLUG_RE.test(role)) {
+                    throw new Error(`Invalid role '${raw}' in ${fieldLabel}.`);
+                }
+                if (!normalized.includes(role)) normalized.push(role);
+            }
+            return normalized;
+        };
+
+        let nextReadRoles, nextWriteRoles, nextDeleteRoles, nextBypassRoles;
+        try {
+            nextReadRoles = sanitizeRoleList(readRoles, collection?.rls?.readRoles, 'readRoles');
+            nextWriteRoles = sanitizeRoleList(writeRoles, collection?.rls?.writeRoles, 'writeRoles');
+            nextDeleteRoles = sanitizeRoleList(deleteRoles, collection?.rls?.deleteRoles, 'deleteRoles');
+            nextBypassRoles = sanitizeRoleList(bypassRoles, collection?.rls?.bypassRoles, 'bypassRoles');
+        } catch (roleErr) {
+            return res.status(400).json({ error: roleErr.message });
+        }
+
         collection.rls = {
             enabled: typeof enabled === 'boolean' ? enabled : !!collection?.rls?.enabled,
             mode: validMode,
             ownerField: nextOwnerField,
             requireAuthForWrite: typeof requireAuthForWrite === 'boolean'
                 ? requireAuthForWrite
-                : (collection?.rls?.requireAuthForWrite ?? true)
+                : (collection?.rls?.requireAuthForWrite ?? true),
+            readRoles: nextReadRoles,
+            writeRoles: nextWriteRoles,
+            deleteRoles: nextDeleteRoles,
+            bypassRoles: nextBypassRoles,
         };
 
         await project.save();
@@ -3073,6 +3114,10 @@ module.exports.updateCollectionRls = async (req, res) => {
             { field: 'rls.mode',                 to: collection.rls.mode },
             { field: 'rls.ownerField',           to: collection.rls.ownerField },
             { field: 'rls.requireAuthForWrite',  to: collection.rls.requireAuthForWrite },
+            { field: 'rls.readRoles',            to: collection.rls.readRoles },
+            { field: 'rls.writeRoles',           to: collection.rls.writeRoles },
+            { field: 'rls.deleteRoles',          to: collection.rls.deleteRoles },
+            { field: 'rls.bypassRoles',          to: collection.rls.bypassRoles },
           ],
         });
         // --- End Config Audit Log ---
@@ -3086,6 +3131,63 @@ module.exports.updateCollectionRls = async (req, res) => {
         });
     } catch (err) {
         res.status(500).json({ error: err.message });
+    }
+};
+
+module.exports.updateAuthConfig = async (req, res, next) => {
+    try {
+        const { projectId } = req.params;
+        const parsed = updateAuthConfigSchema.safeParse(req.body || {});
+        if (!parsed.success) {
+            return next(new AppError(400, parsed.error.issues?.[0]?.message || "Invalid auth role config"));
+        }
+
+        const project = await Project.findOne({ _id: projectId, ...getProjectAccessQuery(req.user._id) });
+        if (!project) return next(new AppError(404, "Project not found"));
+
+        const currentRoles = Array.isArray(project.authConfig?.roles) && project.authConfig.roles.length > 0
+            ? project.authConfig.roles
+            : ["user", "admin"];
+        const nextRoles = parsed.data.roles
+            ? [...new Set(parsed.data.roles)]
+            : currentRoles;
+        const nextDefaultRole = parsed.data.defaultRole || project.authConfig?.defaultRole || nextRoles[0] || "user";
+
+        if (!nextRoles.includes(nextDefaultRole)) {
+            return next(new AppError(
+                400,
+                `defaultRole '${nextDefaultRole}' must be included in roles (${nextRoles.join(', ')}).`,
+            ));
+        }
+
+        project.authConfig = {
+            defaultRole: nextDefaultRole,
+            roles: nextRoles,
+        };
+        await project.save();
+
+        await deleteProjectById(projectId);
+        await deleteProjectByApiKeyCache(project.publishableKey);
+        await deleteProjectByApiKeyCache(project.secretKey);
+
+        await logConfigChange({
+            projectId,
+            user: req.user,
+            category: 'auth_roles',
+            label: 'Auth role configuration updated',
+            diff: [
+                { field: 'authConfig.defaultRole', to: nextDefaultRole },
+                { field: 'authConfig.roles', to: nextRoles },
+            ],
+        });
+
+        return new ApiResponse(
+            { authConfig: project.authConfig },
+            "Auth role configuration updated"
+        ).send(res, 200);
+    } catch (err) {
+        console.error(err);
+        return next(new AppError(500, "Failed to update auth role configuration"));
     }
 };
 

@@ -4,7 +4,14 @@ const { Project } = require("@urbackend/common");
 const { getConnection } = require("@urbackend/common");
 const { getCompiledModel } = require("@urbackend/common");
 const { QueryEngine } = require("@urbackend/common");
-const { validateData, validateUpdateData, aggregateSchema, webhookQueue } = require("@urbackend/common");
+const {
+  validateData,
+  validateUpdateData,
+  validateAtomicUpdate,
+  hasUpdateOperators,
+  aggregateSchema,
+  webhookQueue,
+} = require("@urbackend/common");
 const { performance } = require('perf_hooks');
 const { z } = require("zod");
 const {
@@ -30,8 +37,33 @@ const containsBlockedAggregationStage = (pipeline = []) => {
   );
 };
 
+/**
+ * Atomically reserves `bytes` against the project's live databaseLimit in MongoDB
+ * (avoiding stale API-key cached `databaseUsed` and concurrent write races).
+ */
+const reserveDatabaseBytes = async (projectId, bytes) => {
+  if (!bytes || bytes <= 0) return true;
+  const result = await Project.updateOne(
+    {
+      _id: projectId,
+      $expr: {
+        $lte: [{ $add: [{ $ifNull: ["$databaseUsed", 0] }, bytes] }, "$databaseLimit"],
+      },
+    },
+    { $inc: { databaseUsed: bytes } },
+  );
+  return result?.matchedCount > 0;
+};
+
+const adjustDatabaseBytes = async (projectId, delta) => {
+  if (!delta) return;
+  await Project.updateOne({ _id: projectId }, { $inc: { databaseUsed: delta } });
+};
+
 // INSERT DATA
 module.exports.insertData = async (req, res, next) => {
+  let reservedBytes = 0;
+  let projectIdForRollback = null;
   try {
     let start;
     if (isDebug) start = performance.now();
@@ -62,9 +94,12 @@ module.exports.insertData = async (req, res, next) => {
         ? safeData
         : { ...safeData, _id: new mongoose.Types.ObjectId() };
       docSize = mongoose.mongo.BSON.calculateObjectSize(docForSize);
-      if ((project.databaseUsed || 0) + docSize > project.databaseLimit) {
+      const reserved = await reserveDatabaseBytes(project._id, docSize);
+      if (!reserved) {
         return next(new AppError(403, "Database limit exceeded."));
       }
+      reservedBytes = docSize;
+      projectIdForRollback = project._id;
     }
 
     const connection = await getConnection(project._id);
@@ -76,12 +111,13 @@ module.exports.insertData = async (req, res, next) => {
     );
 
     const result = await Model.create(safeData);
+    reservedBytes = 0;
 
-    if (!project.resources.db.isExternal) {
-      await Project.updateOne(
-        { _id: project._id },
-        { $inc: { databaseUsed: docSize } },
+    if (!project.resources.db.isExternal && result) {
+      const actualSize = mongoose.mongo.BSON.calculateObjectSize(
+        result.toObject ? result.toObject() : result,
       );
+      await adjustDatabaseBytes(project._id, actualSize - docSize);
     }
 
     await webhookQueue.add('trigger-webhook', {
@@ -94,6 +130,9 @@ module.exports.insertData = async (req, res, next) => {
     if (isDebug) console.log(`[DEBUG] insert data took ${(performance.now() - start).toFixed(2)}ms`);
     return new ApiResponse(result).send(res, 201);
   } catch (err) {
+    if (reservedBytes > 0 && projectIdForRollback) {
+      await adjustDatabaseBytes(projectIdForRollback, -reservedBytes).catch(() => {});
+    }
     if (process.env.NODE_ENV !== 'test') {
       console.error(err);
     }
@@ -271,7 +310,11 @@ module.exports.getAllData = async (req, res, next) => {
       return new ApiResponse({ count }, "Count fetched successfully.").send(res, 200);
     }
 
-    const features = new QueryEngine(Model.find(), req.query).filter();
+    const parsedLimit = parseInt(req.query.limit, 10);
+    const limit = Math.max(1, Math.min(Number.isNaN(parsedLimit) ? 100 : parsedLimit, 1000));
+    const normalizedQuery = { ...req.query, limit: String(limit) };
+
+    const features = new QueryEngine(Model.find(), normalizedQuery).filter();
 
     if (Object.keys(baseFilter).length > 0) {
       features.query = features.query.and([baseFilter]);
@@ -280,8 +323,6 @@ module.exports.getAllData = async (req, res, next) => {
    features.sort().limitFields().populate();
 
     const total = await features.count();
-    const parsedLimit = parseInt(req.query.limit, 10);
-    const limit = Math.max(1, Math.min(Number.isNaN(parsedLimit) ? 100 : parsedLimit, 1000));
 
     const useCursor = !!req.query.cursor;
     if (useCursor) {
@@ -309,11 +350,13 @@ module.exports.getAllData = async (req, res, next) => {
         cursor: req.query.cursor || null,
         nextCursor,
         limit,
+        hasMore: nextCursor !== null,
       }
       : {
         total,
         page: parseInt(req.query.page, 10) || 1,
         limit,
+        hasMore: (parseInt(req.query.page, 10) || 1) * limit < total,
       };
 
     return new ApiResponse({
@@ -475,7 +518,7 @@ module.exports.aggregateData = async (req, res, next) => {
   }
 };
 
-// UPDATE DATA
+// UPDATE DATA (supports plain partial updates AND atomic operators: $set, $inc, $unset, $push, $pull, $addToSet)
 module.exports.updateSingleData = async (req, res, next) => {
   try {
     const { collectionName, id } = req.params;
@@ -500,63 +543,128 @@ module.exports.updateSingleData = async (req, res, next) => {
     );
 
     const schemaRules = collectionConfig.model;
-    const { error: validationError, updateData } = validateUpdateData(
-      incomingData,
-      schemaRules,
-    );
+    const isOperatorUpdate = hasUpdateOperators(incomingData);
 
-    if (validationError)
-      return next(new AppError(400, validationError));
+    let mongoUpdate;
+    let isIncOnly = false;
+    if (isOperatorUpdate) {
+      const protectedFields = [];
+      if (req.keyRole !== 'secret' && collectionConfig.rls?.enabled) {
+        const ownerField = collectionConfig.rls.ownerField || 'userId';
+        protectedFields.push(ownerField);
+      }
 
-    // Prevent manual injection of soft-delete fields
-    delete updateData.isDeleted;
-    delete updateData.deletedAt;
+      const { error: opError, updateDoc } = validateAtomicUpdate(
+        incomingData,
+        schemaRules,
+        { protectedFields },
+      );
+      if (opError) {
+        return next(new AppError(400, opError));
+      }
 
-    const sanitizedData = sanitize(updateData);
+      mongoUpdate = {};
+      for (const [op, opPayload] of Object.entries(updateDoc)) {
+        if (op === '$push' || op === '$addToSet') {
+          const sanitizedOp = {};
+          for (const [fieldKey, val] of Object.entries(opPayload)) {
+            if (val && typeof val === 'object' && !Array.isArray(val) && Array.isArray(val.$each)) {
+              sanitizedOp[fieldKey] = { $each: val.$each.map((item) => (typeof item === 'object' && item !== null ? sanitize(item) : item)) };
+            } else {
+              sanitizedOp[fieldKey] = typeof val === 'object' && val !== null && !Array.isArray(val) ? sanitize(val) : val;
+            }
+          }
+          mongoUpdate[op] = sanitizedOp;
+        } else {
+          mongoUpdate[op] = sanitize(opPayload);
+        }
+      }
+
+      const ops = Object.keys(mongoUpdate);
+      isIncOnly = ops.length === 1 && ops[0] === '$inc';
+    } else {
+      const { error: validationError, updateData } = validateUpdateData(
+        incomingData,
+        schemaRules,
+      );
+
+      if (validationError)
+        return next(new AppError(400, validationError));
+
+      // Prevent manual injection of soft-delete fields
+      delete updateData.isDeleted;
+      delete updateData.deletedAt;
+
+      const sanitizedData = sanitize(updateData);
+      mongoUpdate = { $set: sanitizedData };
+    }
 
     const baseFilter = req.rlsFilter && typeof req.rlsFilter === 'object' ? req.rlsFilter : {};
     const queryFilter = { $and: [{ _id: id }, { isDeleted: { $ne: true } }, baseFilter] };
 
     let result;
 
-    // Only enforce quota for internal databases
-    if (!project.resources.db.isExternal) {
+    // Only enforce quota for internal databases (skip extra pre-read on pure numeric $inc hot path)
+    if (!project.resources.db.isExternal && !isIncOnly) {
       // 1. Fetch existing doc securely
       const existingDoc = await Model.findOne(queryFilter).lean();
       if (!existingDoc) {
         return next(new AppError(404, "Document not found."));
       }
 
-      // 2. Calculate sizes
+      // 2. Calculate sizes (approximate upper bound for operator updates)
       const oldSize = mongoose.mongo.BSON.calculateObjectSize(existingDoc);
-      const simulatedNewDoc = { ...existingDoc, ...sanitizedData };
-      const newSize = mongoose.mongo.BSON.calculateObjectSize(simulatedNewDoc);
+      const setPayload = mongoUpdate.$set || {};
+      const simulatedNewDoc = { ...existingDoc, ...setPayload };
+      let newSize = mongoose.mongo.BSON.calculateObjectSize(simulatedNewDoc);
+      if (mongoUpdate.$push) {
+        newSize += mongoose.mongo.BSON.calculateObjectSize(mongoUpdate.$push);
+      }
+      if (mongoUpdate.$addToSet) {
+        newSize += mongoose.mongo.BSON.calculateObjectSize(mongoUpdate.$addToSet);
+      }
       const sizeDelta = newSize - oldSize;
 
-      // 3. Enforce quota if size is increasing
+      // 3. Atomically reserve quota if size is increasing
+      let reservedDelta = 0;
       if (sizeDelta > 0) {
-        if ((project.databaseUsed || 0) + sizeDelta > project.databaseLimit) {
+        const reserved = await reserveDatabaseBytes(project._id, sizeDelta);
+        if (!reserved) {
           return next(new AppError(403, "Storage quota exceeded. Please upgrade your plan."));
         }
+        reservedDelta = sizeDelta;
       }
 
-      // 4. Update the document
-      result = await Model.findOneAndUpdate(
-        queryFilter,
-        { $set: sanitizedData },
-        { new: true, runValidators: true },
-      ).lean();
+      // 4. Update the document atomically (release reservation on failure/miss)
+      try {
+        result = await Model.findOneAndUpdate(
+          queryFilter,
+          mongoUpdate,
+          { new: true, runValidators: true },
+        ).lean();
+      } catch (updateErr) {
+        if (reservedDelta > 0) {
+          await adjustDatabaseBytes(project._id, -reservedDelta).catch(() => {});
+        }
+        throw updateErr;
+      }
 
-      // 5. Apply the delta (positive or negative) atomically
-      await Project.findByIdAndUpdate(
-        project._id,
-        { $inc: { databaseUsed: sizeDelta } }
-      );
+      if (!result) {
+        if (reservedDelta > 0) {
+          await adjustDatabaseBytes(project._id, -reservedDelta).catch(() => {});
+        }
+        return next(new AppError(404, "Document not found."));
+      }
+
+      // 5. Reconcile actual delta atomically against reservation
+      const actualNewSize = mongoose.mongo.BSON.calculateObjectSize(result);
+      const actualDelta = actualNewSize - oldSize;
+      await adjustDatabaseBytes(project._id, actualDelta - reservedDelta);
     } else {
-      // External DB Flow (No quota checks)
+      // External DB or pure atomic $inc (no size growth)
       result = await Model.findOneAndUpdate(
         queryFilter,
-        { $set: sanitizedData },
+        mongoUpdate,
         { new: true, runValidators: true },
       ).lean();
 
@@ -581,6 +689,172 @@ module.exports.updateSingleData = async (req, res, next) => {
     }
 
     return next(new AppError(500, "An error occurred while processing your request"));
+  }
+};
+
+// ATOMIC UPSERT DATA
+module.exports.upsertData = async (req, res, next) => {
+  try {
+    const { collectionName } = req.params;
+    const project = req.project;
+    const { filter, data } = req.body || {};
+
+    if (!filter || typeof filter !== 'object' || Array.isArray(filter) || Object.keys(filter).length === 0) {
+      return next(new AppError(400, "Upsert requires a non-empty 'filter' object."));
+    }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      return next(new AppError(400, "Upsert requires a 'data' object."));
+    }
+
+    const unsafeFilterKey = Object.keys(filter).find(
+      (k) => k.startsWith('$') || k === 'isDeleted' || k === 'deletedAt' || k.includes('.') || k === '__proto__' || k === 'constructor' || k === 'prototype',
+    );
+    if (unsafeFilterKey) {
+      return next(new AppError(400, `Invalid filter field '${unsafeFilterKey}'.`));
+    }
+
+    const collectionConfig = project.collections.find((c) => c.name === collectionName);
+    if (!collectionConfig) {
+      return next(new AppError(404, "Collection not found"));
+    }
+
+    const safeFilter = sanitize(filter);
+    delete safeFilter.isDeleted;
+    delete safeFilter.deletedAt;
+
+    const rlsBaseFilter = req.rlsFilter && typeof req.rlsFilter === 'object' ? req.rlsFilter : {};
+    const mergedFilter = {
+      ...safeFilter,
+      ...rlsBaseFilter,
+      isDeleted: { $ne: true },
+    };
+
+    const schemaRules = collectionConfig.model;
+    const isOpData = hasUpdateOperators(data);
+    let updateDoc;
+
+    if (isOpData) {
+      const protectedFields = [];
+      if (req.keyRole !== 'secret' && collectionConfig.rls?.enabled) {
+        protectedFields.push(collectionConfig.rls.ownerField || 'userId');
+      }
+      const { error: opError, updateDoc: validatedOps } = validateAtomicUpdate(data, schemaRules, { protectedFields });
+      if (opError) return next(new AppError(400, opError));
+      updateDoc = {};
+      for (const [op, opPayload] of Object.entries(validatedOps)) {
+        updateDoc[op] = sanitize(opPayload);
+      }
+      if (Object.keys(rlsBaseFilter).length > 0) {
+        updateDoc.$setOnInsert = { ...safeFilter, ...rlsBaseFilter };
+      } else {
+        updateDoc.$setOnInsert = { ...safeFilter };
+      }
+    } else {
+      const { error: validationError, updateData } = validateUpdateData(data, schemaRules);
+      if (validationError) return next(new AppError(400, validationError));
+      delete updateData.isDeleted;
+      delete updateData.deletedAt;
+      const sanitizedData = sanitize(updateData);
+      updateDoc = {
+        $set: sanitizedData,
+        $setOnInsert: { ...safeFilter, ...rlsBaseFilter },
+      };
+      // Avoid conflict between $set and $setOnInsert for the same key
+      for (const key of Object.keys(updateDoc.$set)) {
+        if (Object.prototype.hasOwnProperty.call(updateDoc.$setOnInsert, key)) {
+          delete updateDoc.$setOnInsert[key];
+        }
+      }
+      if (Object.keys(updateDoc.$setOnInsert).length === 0) {
+        delete updateDoc.$setOnInsert;
+      }
+    }
+
+    const connection = await getConnection(project._id);
+    const Model = getCompiledModel(
+      connection,
+      collectionConfig,
+      project._id,
+      project.resources.db.isExternal,
+    );
+
+    const existing = await Model.findOne(mergedFilter).lean();
+    let reservedDelta = 0;
+    if (!project.resources.db.isExternal) {
+      const oldEstimatedSize = existing ? mongoose.mongo.BSON.calculateObjectSize(existing) : 0;
+      const baseCandidate = existing
+        ? { ...existing, ...(updateDoc.$set || {}) }
+        : { ...safeFilter, ...(updateDoc.$setOnInsert || {}), ...(updateDoc.$set || {}) };
+      let newEstimatedSize = mongoose.mongo.BSON.calculateObjectSize(baseCandidate);
+      if (updateDoc.$push) {
+        newEstimatedSize += mongoose.mongo.BSON.calculateObjectSize(updateDoc.$push);
+      }
+      if (updateDoc.$addToSet) {
+        newEstimatedSize += mongoose.mongo.BSON.calculateObjectSize(updateDoc.$addToSet);
+      }
+      const estimatedDelta = newEstimatedSize - oldEstimatedSize;
+      if (estimatedDelta > 0) {
+        const reserved = await reserveDatabaseBytes(project._id, estimatedDelta);
+        if (!reserved) {
+          return next(new AppError(403, "Database limit exceeded."));
+        }
+        reservedDelta = estimatedDelta;
+      }
+    }
+
+    let writeMeta;
+    try {
+      writeMeta = await Model.findOneAndUpdate(
+        mergedFilter,
+        updateDoc,
+        {
+          new: true,
+          upsert: true,
+          runValidators: true,
+          setDefaultsOnInsert: true,
+          includeResultMetadata: true,
+        },
+      ).lean();
+    } catch (upsertErr) {
+      if (reservedDelta > 0) {
+        await adjustDatabaseBytes(project._id, -reservedDelta).catch(() => {});
+      }
+      throw upsertErr;
+    }
+
+    const result = writeMeta && Object.prototype.hasOwnProperty.call(writeMeta, 'value')
+      ? writeMeta.value
+      : writeMeta;
+    const wasUpdated =
+      writeMeta?.lastErrorObject?.updatedExisting !== undefined
+        ? Boolean(writeMeta.lastErrorObject.updatedExisting)
+        : Boolean(existing);
+
+    if (!project.resources.db.isExternal && result) {
+      const oldSize = wasUpdated && existing ? mongoose.mongo.BSON.calculateObjectSize(existing) : 0;
+      const newSize = mongoose.mongo.BSON.calculateObjectSize(result);
+      const actualDelta = newSize - oldSize;
+      await adjustDatabaseBytes(project._id, actualDelta - reservedDelta);
+    } else if (reservedDelta > 0) {
+      await adjustDatabaseBytes(project._id, -reservedDelta).catch(() => {});
+    }
+
+    await webhookQueue.add('trigger-webhook', {
+      projectId: project._id,
+      event: wasUpdated ? 'document.updated' : 'document.inserted',
+      collection: collectionName,
+      payload: result,
+    }, { removeOnComplete: true });
+
+    return new ApiResponse(result, wasUpdated ? "Updated" : "Created").send(res, wasUpdated ? 200 : 201);
+  } catch (err) {
+    if (process.env.NODE_ENV !== 'test') {
+      console.error(err);
+    }
+    if (isDuplicateKeyError(err)) {
+      return next(new AppError(409, "Duplicate value violates unique constraint."));
+    }
+    return next(new AppError(500, "Failed to upsert document."));
   }
 };
 

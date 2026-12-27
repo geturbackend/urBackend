@@ -1,5 +1,5 @@
 import { UrBackendClient } from '../client';
-import { SendMailPayload, SendMailResponse } from '../types';
+import { MailLogsResponse, SendBatchMailPayload, SendMailPayload, SendMailResponse } from '../types';
 
 /**
  * Module for handling email operations in urBackend
@@ -84,5 +84,36 @@ export class MailModule {
     return this.client.request<SendMailResponse>('POST', '/api/mail/send', {
       body: payload,
     });
+  }
+
+  /**
+   * Sends a batch of direct emails in a single request (requires Secret Key).
+   * Template fields are not supported on batch sends.
+   */
+  public async sendBatch(payloads: SendBatchMailPayload[]): Promise<unknown[]> {
+    return this.client.request<unknown[]>('POST', '/api/mail/send-batch', {
+      body: payloads,
+    });
+  }
+
+  /**
+   * Lists sent mail logs for the current project (requires Secret Key).
+   */
+  public async getLogs(params: { page?: number; limit?: number } = {}): Promise<MailLogsResponse> {
+    const searchParams = new URLSearchParams();
+    if (params.page !== undefined) searchParams.set('page', String(params.page));
+    if (params.limit !== undefined) searchParams.set('limit', String(params.limit));
+    const qs = searchParams.toString();
+    return this.client.request<MailLogsResponse>('GET', `/api/mail/logs${qs ? `?${qs}` : ''}`);
+  }
+
+  /**
+   * Fetches delivery status for a specific Resend email ID (requires Secret Key).
+   */
+  public async getLog(resendId: string): Promise<Record<string, unknown>> {
+    return this.client.request<Record<string, unknown>>(
+      'GET',
+      `/api/mail/logs/${encodeURIComponent(resendId)}`,
+    );
   }
 }

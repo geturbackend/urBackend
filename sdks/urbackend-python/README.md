@@ -214,7 +214,7 @@ except ValidationError as e:
 | Argument | Type | Default | Description |
 |---|---|---|---|
 | `api_key` | `str` | — | Publishable (`pk_live_...`) or Secret (`sk_live_...`) key |
-| `base` | `str` | `https://api.ub.bitbros.in` | Override for self-hosted instances |
+| `base` | `str` | `https://api.urbackend.in` | Override for self-hosted instances |
 | `extra_headers` | `dict` | `{}` | Headers merged into every request |
 
 ---

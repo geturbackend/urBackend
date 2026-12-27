@@ -81,6 +81,24 @@ const revokeSessionChain = async (startTokenId) => {
     }
 };
 
+const revokeAllUserSessions = async (projectId, userId) => {
+    const userSessionsKey = getUserSessionsKey(projectId, userId);
+    const tokenIds = await redis.smembers(userSessionsKey);
+    const nowIso = new Date().toISOString();
+
+    for (const tokenId of tokenIds) {
+        const session = await getRefreshSession(tokenId);
+        if (session && !session.revokedAt) {
+            session.revokedAt = nowIso;
+            session.lastUsedAt = nowIso;
+            await persistRefreshSession(session);
+        }
+        await redis.srem(userSessionsKey, tokenId);
+    }
+
+    return tokenIds.length;
+};
+
 module.exports = {
     REFRESH_TOKEN_TTL_SECONDS,
     getRefreshSessionKey,
@@ -88,5 +106,6 @@ module.exports = {
     getRefreshSession,
     persistRefreshSession,
     getUserActiveSessions,
-    revokeSessionChain
+    revokeSessionChain,
+    revokeAllUserSessions
 };

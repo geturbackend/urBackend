@@ -29,12 +29,17 @@ const hashRefreshToken = (token) => crypto.createHash('sha256').update(token).di
 
 const toProjectIdString = (projectId) => projectId?.toString?.() || String(projectId);
 
-const signAccessToken = (project, userId) =>
-    jwt.sign(
-        { userId, projectId: project._id },
+const signAccessToken = (project, userId, role = null) => {
+    const payload = { userId, projectId: project._id };
+    if (role && typeof role === 'string') {
+        payload.role = role;
+    }
+    return jwt.sign(
+        payload,
         project.jwtSecret,
         { expiresIn: ACCESS_TOKEN_EXPIRES_IN }
     );
+};
 
 const generateRefreshToken = () => {
     const tokenId = crypto.randomUUID();
@@ -137,8 +142,8 @@ const clearRefreshCookie = (res) => {
     res.clearCookie('refreshToken', clearCookieOptions());
 };
 
-const issueAuthTokens = async ({ project, userId, req, res, rotatedFrom = null }) => {
-    const accessToken = signAccessToken(project, userId);
+const issueAuthTokens = async ({ project, userId, role = null, req, res, rotatedFrom = null }) => {
+    const accessToken = signAccessToken(project, userId, role);
     const { tokenId, rawToken } = generateRefreshToken();
     
     let ip = null;

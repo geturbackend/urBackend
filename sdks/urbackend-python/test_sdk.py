@@ -28,7 +28,7 @@ from urbackend import UrBackendClient, AuthError, NotFoundError, ValidationError
 #  CONFIG - Replace these with your actual values
 # ────────────────────────────────────────────────────────────────
 API_KEY    = os.environ.get("URBACKEND_API_KEY")
-BASE_URL   = os.environ.get("URBACKEND_BASE_URL", "https://api.ub.bitbros.in")
+BASE_URL   = os.environ.get("URBACKEND_BASE_URL", "https://api.urbackend.in")
 EMAIL      = os.environ.get("URBACKEND_TEST_EMAIL")
 PASSWORD   = os.environ.get("URBACKEND_TEST_PASSWORD")
 COLLECTION = os.environ.get("URBACKEND_TEST_COLLECTION", "posts")

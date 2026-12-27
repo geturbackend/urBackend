@@ -20,6 +20,7 @@ module.exports = (req, res, next) => {
         const decoded = jwt.verify(token, req.project.jwtSecret);
         req.authUser = {
             userId: decoded.userId || decoded._id || decoded.id,
+            role: typeof decoded.role === 'string' && decoded.role.trim() ? decoded.role.trim() : null,
             claims: decoded
         };
     } catch {

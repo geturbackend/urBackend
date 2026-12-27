@@ -82,7 +82,7 @@ services:
       dockerfile: ./apps/web-dashboard/Dockerfile
       args:
         - VITE_API_URL=http://localhost:1234
-        - VITE_PUBLIC_URL=http://localhost:1235
+        - VITE_PUBLIC_API_URL=http://localhost:1235
     container_name: urbackend_frontend
     restart: unless-stopped
     ports:

@@ -308,12 +308,33 @@ const hasUniqueFieldNames = (fields = []) => {
   return true;
 };
 
+const roleSlugSchema = z
+  .string()
+  .trim()
+  .min(1, "Role name is required")
+  .max(32, "Role name must be 32 characters or fewer")
+  .regex(/^[a-z][a-z0-9_-]*$/, "Role name must start with a lowercase letter and contain only lowercase letters, numbers, '_' or '-'.");
+
+const roleListSchema = z.array(roleSlugSchema).max(20, "Maximum 20 roles allowed per rule.");
+
 const rlsConfigApiSchema = z.object({
   enabled: z.boolean().optional(),
   mode: z.enum(["public-read", "private", "owner-write-only"]).optional(),
   ownerField: z.string().trim().min(1, "ownerField is required").max(64).optional(),
   requireAuthForWrite: z.boolean().optional(),
+  readRoles: roleListSchema.optional(),
+  writeRoles: roleListSchema.optional(),
+  deleteRoles: roleListSchema.optional(),
+  bypassRoles: roleListSchema.optional(),
 });
+
+module.exports.roleSlugSchema = roleSlugSchema;
+module.exports.updateAuthConfigSchema = z
+  .object({
+    defaultRole: roleSlugSchema.optional(),
+    roles: z.array(roleSlugSchema).min(1, "At least one role is required").max(20).optional(),
+  })
+  .strict();
 
 const buildApiFieldSchemaZod = (depth = 1) => {
   const base = z

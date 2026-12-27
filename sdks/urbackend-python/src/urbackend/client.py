@@ -25,7 +25,7 @@ from .http import UrBackendHTTP
 from .mail import MailModule
 from .storage import StorageModule
 
-_DEFAULT_BASE = "https://api.ub.bitbros.in"
+_DEFAULT_BASE = "https://api.urbackend.in"
 
 
 class UrBackendClient:
@@ -40,7 +40,7 @@ class UrBackendClient:
             (``pk_live_...``) for client-facing code and the secret key
             (``sk_live_...``) for server-side-only operations (mail, admin).
         base (str): Base URL of the urBackend public API.
-            Defaults to ``"https://api.ub.bitbros.in"``.
+            Defaults to ``"https://api.urbackend.in"``.
         extra_headers (Optional[Dict[str, str]]): Additional HTTP headers
             merged into every request.
 

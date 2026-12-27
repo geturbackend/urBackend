@@ -42,6 +42,10 @@ const collectionSchema = new mongoose.Schema({
     },
     ownerField: { type: String, default: "userId" },
     requireAuthForWrite: { type: Boolean, default: true },
+    readRoles: { type: [String], default: [] },
+    writeRoles: { type: [String], default: [] },
+    deleteRoles: { type: [String], default: [] },
+    bypassRoles: { type: [String], default: [] },
   },
 });
 
@@ -108,6 +112,10 @@ const projectSchema = new mongoose.Schema(
     },
     isAuthEnabled: { type: Boolean, default: false },
     allowPublicSignup: { type: Boolean, default: true },
+    authConfig: {
+      defaultRole: { type: String, default: "user" },
+      roles: { type: [String], default: ["user", "admin"] },
+    },
     siteUrl: { type: String, default: "" },
     /**
      * Managed OAuth providers for project user authentication.

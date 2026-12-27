@@ -12,7 +12,7 @@ from urbackend.exceptions import (
 )
 from urbackend.http import UrBackendHTTP
 
-BASE = "https://api.ub.bitbros.in"
+BASE = "https://api.urbackend.in"
 
 
 @pytest.fixture

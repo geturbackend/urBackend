@@ -80,7 +80,82 @@ Count documents in a collection.
 count(collection: string, params?: QueryParams, token?: string): Promise<number>
 ```
 
-Use `token` for private-mode reads when using publishable keys.
+Use `token` for private-mode reads when using publishable keys. Raw API returns `{ success: true, data: { count: number }, message: string }`.
+
+---
+
+## `getAllPaginated` & `fetchAllPages`
+
+Use `getAllPaginated` when you need pagination metadata (`total`, `page`, `limit`, `hasMore`, `nextCursor`) alongside `items`. Use `fetchAllPages` to iterate across pages automatically without hand-rolling loops.
+
+```typescript
+const page1 = await client.db.getAllPaginated<Product>('products', { page: 1, limit: 50 });
+if (page1.hasMore) {
+  const all = await client.db.fetchAllPages<Product>('products', { sort: 'createdAt:desc' }, undefined, { pageSize: 200, maxPages: 50 });
+}
+```
+
+Raw API response shape:
+
+```json
+{
+  "success": true,
+  "data": { "items": [], "total": 120, "page": 1, "limit": 50, "hasMore": true },
+  "message": "Data fetched successfully"
+}
+```
+
+---
+
+## `findOne` & `exists`
+
+Fetch the first matching document (returns `null` if none match) or check existence without downloading an entire collection.
+
+```typescript
+const qr = await client.db.findOne<QrCode>('qr_codes', { short_code: 'abc123' });
+const taken = await client.db.exists('qr_codes', { short_code: 'abc123' });
+```
+
+Pass operator filters as suffixes (`price_gt: 100`), arrays (`status_in: ['active', 'paused']`), or nested objects (`total_scans: { gte: 10, lt: 100 }`).
+
+---
+
+## `aggregate`
+
+Run a MongoDB aggregation pipeline (`POST /api/data/:collection/aggregate`). The API blocks `$out` and `$merge` stages for safety.
+
+```typescript
+const stats = await client.db.aggregate<{ _id: string; count: number }>('qr_scans', [
+  { $group: { _id: '$device', count: { $sum: 1 } } }
+]);
+```
+
+---
+
+## `increment` & atomic update operators
+
+Use `patch` with either plain partial updates or allowlisted atomic MongoDB operators: `$set`, `$inc`, `$unset`, `$push`, `$pull`, and `$addToSet`. You cannot mutate protected fields (`_id`, `isDeleted`, `deletedAt`, and RLS `ownerField` under publishable keys).
+
+```typescript
+// Atomic counter (no race condition, no read-before-write)
+await client.db.increment('qr_codes', qrId, { total_scans: 1 });
+
+// Combined atomic update
+await client.db.patch('posts', postId, {
+  $inc: { views: 1 },
+  $addToSet: { tags: 'featured' }
+});
+```
+
+---
+
+## `upsert`
+
+Atomically update the first matching document or insert a new one (`POST /api/data/:collection/upsert`).
+
+```typescript
+await client.db.upsert('daily_stats', { date: '2026-12-27' }, { $inc: { visits: 1 } });
+```
 
 ---
 

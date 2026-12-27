@@ -35,10 +35,12 @@ module.exports = async (req, res, next) => {
 
     let project = await getProjectByApiKeyCache(isSecret ? hashedApi : apiKey);
 
-    // Stability: if cached jwtSecret decrypt previously failed, readers may return
-    // { jwtSecret: null }. Treat it as a cache miss and refetch instead.
-    const invalidateIfJwtSecretIsNull = async (p) => {
-      if (!p || p.jwtSecret !== null) return p;
+    // Treat stale cache entries written before authConfig existed as a miss so they refresh.
+    const invalidateIfStale = async (p) => {
+      if (!p) return null;
+      const missingJwt = p.jwtSecret === null;
+      const missingAuthConfig = !Object.prototype.hasOwnProperty.call(p, "authConfig");
+      if (!missingJwt && !missingAuthConfig) return p;
 
       try {
         if (isSecret) {
@@ -57,11 +59,11 @@ module.exports = async (req, res, next) => {
       return null;
     };
 
-    project = await invalidateIfJwtSecretIsNull(project);
+    project = await invalidateIfStale(project);
 
     if (!project && !isSecret) {
       project = await getProjectByApiKeyCache(hashedApi);
-      project = await invalidateIfJwtSecretIsNull(project);
+      project = await invalidateIfStale(project);
     }
 
     if (!project) {
@@ -84,6 +86,7 @@ module.exports = async (req, res, next) => {
                     allowedDomains
                     isAuthEnabled
                     allowPublicSignup
+                    authConfig
                     siteUrl
                 `,
         )
@@ -109,6 +112,15 @@ module.exports = async (req, res, next) => {
           ),
         );
       }
+
+      // Normalize authConfig so legacy projects without it still get cache hits
+      project.authConfig = {
+        defaultRole: project.authConfig?.defaultRole || "user",
+        roles:
+          Array.isArray(project.authConfig?.roles) && project.authConfig.roles.length > 0
+            ? project.authConfig.roles
+            : ["user", "admin"],
+      };
 
       const cacheKey = isSecret
         ? hashedApi

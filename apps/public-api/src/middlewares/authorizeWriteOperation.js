@@ -39,7 +39,53 @@ module.exports = async (req, res, next) => {
         }
 
         const authUserId = String(req.authUser.userId);
+        const userRole = typeof req.authUser?.role === 'string' ? req.authUser.role : null;
+        const bypassRoles = Array.isArray(rls.bypassRoles) ? rls.bypassRoles : [];
+        const writeRoles = Array.isArray(rls.writeRoles) ? rls.writeRoles : [];
+        const deleteRoles = Array.isArray(rls.deleteRoles) ? rls.deleteRoles : [];
         const method = String(req.method || '').toUpperCase();
+        const isUpsertRoute = String(req.path || '').endsWith('/upsert');
+
+        // Role-based bypass (e.g., admin / super_admin)
+        if (userRole && bypassRoles.includes(userRole)) {
+            return next();
+        }
+
+        // Enforce role-gated writes/deletes when configured
+        if (method === 'DELETE' && deleteRoles.length > 0) {
+            if (!userRole || !deleteRoles.includes(userRole)) {
+                return next(new AppError(403, 'Your role does not have delete access to this collection.', 'Forbidden'));
+            }
+        } else if ((method === 'POST' || method === 'PUT' || method === 'PATCH') && writeRoles.length > 0) {
+            if (!userRole || !writeRoles.includes(userRole)) {
+                return next(new AppError(403, 'Your role does not have write access to this collection.', 'Forbidden'));
+            }
+        }
+
+        if (method === 'POST' && isUpsertRoute) {
+            if (ownerField === '_id') {
+                return next(new AppError(403, "RLS ownerField '_id' is not valid for upsert ownership checks.", 'Upsert denied'));
+            }
+            req.rlsFilter = { [ownerField]: authUserId };
+            const filterOwner = req.body?.filter?.[ownerField];
+            if (filterOwner !== undefined && String(filterOwner) !== authUserId) {
+                return next(new AppError(403, `Upsert filter ${ownerField} must equal your user id.`, 'RLS owner mismatch'));
+            }
+            const dataObj = req.body?.data;
+            if (dataObj && typeof dataObj === 'object' && !Array.isArray(dataObj)) {
+                const hasOps = Object.keys(dataObj).some((k) => k.startsWith('$'));
+                if (hasOps) {
+                    for (const [op, opVal] of Object.entries(dataObj)) {
+                        if (opVal && typeof opVal === 'object' && Object.prototype.hasOwnProperty.call(opVal, ownerField)) {
+                            return next(new AppError(403, `${ownerField} cannot be modified via '${op}' under RLS.`, 'Owner field immutable'));
+                        }
+                    }
+                } else if (Object.prototype.hasOwnProperty.call(dataObj, ownerField) && String(dataObj[ownerField]) !== authUserId) {
+                    return next(new AppError(403, `${ownerField} cannot be changed under RLS.`, 'Owner field immutable'));
+                }
+            }
+            return next();
+        }
 
         if (method === 'POST') {
             if (ownerField === '_id') {
@@ -82,12 +128,23 @@ for (let i = 0; i < bodyItems.length; i++) {
             req.rlsFilter = { [ownerField]: authUserId };
 
             if (method === 'PUT' || method === 'PATCH') {
-                if (
-                    req.body &&
-                    Object.prototype.hasOwnProperty.call(req.body, ownerField) &&
-                    String(req.body[ownerField]) !== authUserId
-                ) {
-                    return next(new AppError(403, `${ownerField} cannot be changed under RLS.`, 'Owner field immutable'));
+                if (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {
+                    const hasOps = Object.keys(req.body).some((k) => k.startsWith('$'));
+                    if (hasOps) {
+                        for (const [op, opVal] of Object.entries(req.body)) {
+                            if (opVal && typeof opVal === 'object' && Object.prototype.hasOwnProperty.call(opVal, ownerField)) {
+                                if (op === '$set' && String(opVal[ownerField]) === authUserId) {
+                                    continue;
+                                }
+                                return next(new AppError(403, `${ownerField} cannot be changed under RLS.`, 'Owner field immutable'));
+                            }
+                        }
+                    } else if (
+                        Object.prototype.hasOwnProperty.call(req.body, ownerField) &&
+                        String(req.body[ownerField]) !== authUserId
+                    ) {
+                        return next(new AppError(403, `${ownerField} cannot be changed under RLS.`, 'Owner field immutable'));
+                    }
                 }
             }
 

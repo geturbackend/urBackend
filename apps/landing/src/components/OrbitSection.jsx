@@ -22,7 +22,7 @@ const COMPATIBLE_TECHNOLOGIES = [
                 </g>
             </svg>
         ),
-        code: `import { UrProvider, useUrCollection } from '@urbackend/react';\n\n// 1. Wrap your app\nfunction App() {\n  return (\n    <UrProvider endpoint="https://api.ub.bitbros.in" projectId="proj_123">\n      <TodoList />\n    </UrProvider>\n  );\n}\n\n// 2. Use reactive database hooks!\nfunction TodoList() {\n  const { documents, loading } = useUrCollection('todos');\n  return (\n    <ul>\n      {documents.map(todo => <li key={todo.id}>{todo.title}</li>)}\n    </ul>\n  );\n}`
+        code: `import { UrProvider, useUrCollection } from '@urbackend/react';\n\n// 1. Wrap your app\nfunction App() {\n  return (\n    <UrProvider endpoint="https://api.urbackend.in" projectId="proj_123">\n      <TodoList />\n    </UrProvider>\n  );\n}\n\n// 2. Use reactive database hooks!\nfunction TodoList() {\n  const { documents, loading } = useUrCollection('todos');\n  return (\n    <ul>\n      {documents.map(todo => <li key={todo.id}>{todo.title}</li>)}\n    </ul>\n  );\n}`
     },
     // Next.js
     {
@@ -51,7 +51,7 @@ const COMPATIBLE_TECHNOLOGIES = [
                 </defs>
             </svg>
         ),
-        code: `// Get server-side data in Server Components\nimport { createServerClient } from '@urbackend/sdk/server';\n\nexport default async function DashboardPage() {\n  const ur = createServerClient({\n    endpoint: 'https://api.ub.bitbros.in',\n    apiKey: process.env.UR_PRIVATE_KEY\n  });\n\n  const { data: posts } = await ur.db('posts').find();\n\n  return (\n    <div>\n      {posts.map(post => <h2 key={post._id}>{post.title}</h2>)}\n    </div>\n  );\n}`
+        code: `// Get server-side data in Server Components\nimport { createServerClient } from '@urbackend/sdk/server';\n\nexport default async function DashboardPage() {\n  const ur = createServerClient({\n    endpoint: 'https://api.urbackend.in',\n    apiKey: process.env.UR_PRIVATE_KEY\n  });\n\n  const { data: posts } = await ur.db('posts').find();\n\n  return (\n    <div>\n      {posts.map(post => <h2 key={post._id}>{post.title}</h2>)}\n    </div>\n  );\n}`
     },
     // Flutter
     {
@@ -69,7 +69,7 @@ const COMPATIBLE_TECHNOLOGIES = [
                 <path d="M14.314 12L8.3 18l6 6h5.7l-6-6 6-6h-5.7z" fill="#01579B"/>
             </svg>
         ),
-        code: `import 'package:urbackend_sdk/urbackend_sdk.dart';\n\nvoid main() async {\n  // Initialize urBackend client\n  final client = UrClient(\n    endpoint: 'https://api.ub.bitbros.in',\n    projectId: 'proj_123',\n  );\n\n  // Authenticate user\n  final session = await client.auth.signIn(\n    email: 'user@example.com', \n    password: 'secure_password'\n  );\n\n  print('Access Token: \${session.accessToken}');\n}`
+        code: `import 'package:urbackend_sdk/urbackend_sdk.dart';\n\nvoid main() async {\n  // Initialize urBackend client\n  final client = UrClient(\n    endpoint: 'https://api.urbackend.in',\n    projectId: 'proj_123',\n  );\n\n  // Authenticate user\n  final session = await client.auth.signIn(\n    email: 'user@example.com', \n    password: 'secure_password'\n  );\n\n  print('Access Token: \${session.accessToken}');\n}`
     },
     // Vue
     {
@@ -87,7 +87,7 @@ const COMPATIBLE_TECHNOLOGIES = [
                 <path d="M0 0l128 220.8L256 0h-51.2L128 132.48 51.2 0H0z" fill="#35495E"/>
             </svg>
         ),
-        code: `<script setup>\nimport { ref, onMounted } from 'vue';\nimport { createClient } from '@urbackend/sdk';\n\nconst ur = createClient({ endpoint: 'https://api.ub.bitbros.in' });\nconst items = ref([]);\n\nonMounted(async () => {\n  const res = await ur.collection('store_items').find();\n  items.value = res.data;\n});\n</script>\n\n<template>\n  <div v-for="item in items" :key="item._id">{{ item.name }}</div>\n</template>`
+        code: `<script setup>\nimport { ref, onMounted } from 'vue';\nimport { createClient } from '@urbackend/sdk';\n\nconst ur = createClient({ endpoint: 'https://api.urbackend.in' });\nconst items = ref([]);\n\nonMounted(async () => {\n  const res = await ur.collection('store_items').find();\n  items.value = res.data;\n});\n</script>\n\n<template>\n  <div v-for="item in items" :key="item._id">{{ item.name }}</div>\n</template>`
     },
     // Webflow
     {
@@ -126,7 +126,7 @@ const COMPATIBLE_TECHNOLOGIES = [
                 </g>
             </svg>
         ),
-        code: `import { UrProvider } from '@urbackend/react';\nimport AsyncStorage from '@react-native-async-storage/async-storage';\n\n// Initialize with Native Storage for sessions\nfunction App() {\n  return (\n    <UrProvider \n      endpoint="https://api.ub.bitbros.in" \n      projectId="proj_native"\n      storage={AsyncStorage}\n    >\n      <MyMobileApp />\n    </UrProvider>\n  );\n}`
+        code: `import { UrProvider } from '@urbackend/react';\nimport AsyncStorage from '@react-native-async-storage/async-storage';\n\n// Initialize with Native Storage for sessions\nfunction App() {\n  return (\n    <UrProvider \n      endpoint="https://api.urbackend.in" \n      projectId="proj_native"\n      storage={AsyncStorage}\n    >\n      <MyMobileApp />\n    </UrProvider>\n  );\n}`
     },
     // Dart
     {
@@ -145,7 +145,7 @@ const COMPATIBLE_TECHNOLOGIES = [
                 <path d="M4 4l13 16h-3L2 4h2z" fill="#0059A3"/>
             </svg>
         ),
-        code: `import 'package:http/http.dart' as http;\nimport 'dart:convert';\n\nvoid main() async {\n  final url = Uri.parse('https://api.ub.bitbros.in/v1/db/analytics');\n  final response = await http.post(\n    url,\n    headers: { 'x-api-key': 'ur_sec_dart' },\n    body: jsonEncode({ 'metric': 'system_boot', 'value': 1 }),\n  );\n  print(jsonDecode(response.body));\n}`
+        code: `import 'package:http/http.dart' as http;\nimport 'dart:convert';\n\nvoid main() async {\n  final url = Uri.parse('https://api.urbackend.in/v1/db/analytics');\n  final response = await http.post(\n    url,\n    headers: { 'x-api-key': 'ur_sec_dart' },\n    body: jsonEncode({ 'metric': 'system_boot', 'value': 1 }),\n  );\n  print(jsonDecode(response.body));\n}`
     },
     // Nuxt
     {
@@ -162,7 +162,7 @@ const COMPATIBLE_TECHNOLOGIES = [
                 <path d="M13.464 19h8.273a.5.5 0 0 0 .427-.76l-6.358-10.6a.5.5 0 0 0-.854 0l-2.717 4.528L9.5 9.22l1.894-3.157a.5.5 0 0 0-.428-.76H2.263a.5.5 0 0 0-.427.76l6.358 10.6a.5.5 0 0 0 .854 0l-2.717-4.528 1.235 2.058-2.717 4.528a.5.5 0 0 0 .428.76h2.753z" fill="#00DC82"/>
             </svg>
         ),
-        code: `// server/api/users.ts\nimport { createClient } from '@urbackend/sdk';\n\nexport default defineEventHandler(async (event) => {\n  const ur = createClient({\n    endpoint: 'https://api.ub.bitbros.in',\n    apiKey: process.env.UR_API_KEY\n  });\n  \n  const users = await ur.collection('users').find();\n  return { success: true, users };\n});`
+        code: `// server/api/users.ts\nimport { createClient } from '@urbackend/sdk';\n\nexport default defineEventHandler(async (event) => {\n  const ur = createClient({\n    endpoint: 'https://api.urbackend.in',\n    apiKey: process.env.UR_API_KEY\n  });\n  \n  const users = await ur.collection('users').find();\n  return { success: true, users };\n});`
     },
     // Python
     {
@@ -180,7 +180,7 @@ const COMPATIBLE_TECHNOLOGIES = [
                 <path d="M12.043 22.983c2.157 0 2.078-.918 2.078-.918l-.003-2.126h-2.32v-.639h4.518s2.32.217 2.32-2.017c0-2.233 0-2.767 0-2.767h-1.568v1.201c0 .725-.68 1.324-1.582 1.324h-3.722c-1.383 0-2.234.84-2.234 2.234v1.867c0 1.156.99 2.093 2.234 2.093h2.32v-.252h-.041z" fill="#FFD43B"/>
             </svg>
         ),
-        code: `from urbackend import UrClient\n\n# Initialize Python Client\nclient = UrClient(\n    endpoint="https://api.ub.bitbros.in",\n    api_key="ur_sec_python_999"\n)\n\n# Insert documents in MongoDB\nnew_item = client.db("inventory").insert({\n    "sku": "ITEM_XYZ",\n    "quantity": 150,\n    "location": "Warehouse A"\n})\n\nprint(f"Created doc with ID: {new_item['_id']}")`
+        code: `from urbackend import UrClient\n\n# Initialize Python Client\nclient = UrClient(\n    endpoint="https://api.urbackend.in",\n    api_key="ur_sec_python_999"\n)\n\n# Insert documents in MongoDB\nnew_item = client.db("inventory").insert({\n    "sku": "ITEM_XYZ",\n    "quantity": 150,\n    "location": "Warehouse A"\n})\n\nprint(f"Created doc with ID: {new_item['_id']}")`
     },
     // TypeScript
     {
@@ -198,7 +198,7 @@ const COMPATIBLE_TECHNOLOGIES = [
                 <path d="M5.5 12v-1.5h4.5V21h-2V12H5.5zm5.5-1.5h4.5v1.5h-3v2h3v1.5h-3v2h3V21h-4.5v-1.5h3v-2h-3v-1.5h3v-2h-3V10.5z" fill="#fff"/>
             </svg>
         ),
-        code: `import { UrClient, Document } from '@urbackend/sdk';\n\ninterface Order extends Document {\n  item: string;\n  total: number;\n}\n\nconst client = new UrClient({ endpoint: 'https://api.ub.bitbros.in' });\n\n// Auto-inferred typing on query responses\nconst { data } = await client.db<Order>('orders').findById('ord_999');\nconsole.log(data.item.toUpperCase());`
+        code: `import { UrClient, Document } from '@urbackend/sdk';\n\ninterface Order extends Document {\n  item: string;\n  total: number;\n}\n\nconst client = new UrClient({ endpoint: 'https://api.urbackend.in' });\n\n// Auto-inferred typing on query responses\nconst { data } = await client.db<Order>('orders').findById('ord_999');\nconsole.log(data.item.toUpperCase());`
     },
     // Swift
     {
@@ -216,7 +216,7 @@ const COMPATIBLE_TECHNOLOGIES = [
                 <circle cx="6" cy="18" r="1.5" fill="#F05138"/>
             </svg>
         ),
-        code: `import Foundation\n\nstruct User: Codable {\n    let email: String\n}\n\nfunc fetchUser(userId: String) {\n    let url = URL(string: "https://api.ub.bitbros.in/v1/db/users/\\(userId)")!\n    var request = URLRequest(url: url)\n    request.setValue("ur_sec_swift_key", forHTTPHeaderField: "x-api-key")\n    \n    URLSession.shared.dataTask(with: request) { data, _, _ in\n        if let data = data {\n            let user = try? JSONDecoder().decode(User.self, from: data)\n            print("User: \\(user?.email ?? "")")\n        }\n    }.resume()\n}`
+        code: `import Foundation\n\nstruct User: Codable {\n    let email: String\n}\n\nfunc fetchUser(userId: String) {\n    let url = URL(string: "https://api.urbackend.in/v1/db/users/\\(userId)")!\n    var request = URLRequest(url: url)\n    request.setValue("ur_sec_swift_key", forHTTPHeaderField: "x-api-key")\n    \n    URLSession.shared.dataTask(with: request) { data, _, _ in\n        if let data = data {\n            let user = try? JSONDecoder().decode(User.self, from: data)\n            print("User: \\(user?.email ?? "")")\n        }\n    }.resume()\n}`
     },
     // Kotlin
     {
@@ -233,7 +233,7 @@ const COMPATIBLE_TECHNOLOGIES = [
                 <path d="M2 2h10.3L2 12.3V2zm0 20l10.3-10.3L12.3 22H2zm11.3-10.3L22 2v10.3l-8.7 8.7-2-2z" fill="#7F52FF"/>
             </svg>
         ),
-        code: `import okhttp3.OkHttpClient\nimport okhttp3.Request\n\nval client = OkHttpClient()\n\nfun loadData() {\n    val request = Request.Builder()\n        .url("https://api.ub.bitbros.in/v1/db/products")\n        .addHeader("x-api-key", "ur_sec_kotlin")\n        .build()\n\n    client.newCall(request).execute().use { response ->\n        println(response.body?.string())\n    }\n}`
+        code: `import okhttp3.OkHttpClient\nimport okhttp3.Request\n\nval client = OkHttpClient()\n\nfun loadData() {\n    val request = Request.Builder()\n        .url("https://api.urbackend.in/v1/db/products")\n        .addHeader("x-api-key", "ur_sec_kotlin")\n        .build()\n\n    client.newCall(request).execute().use { response ->\n        println(response.body?.string())\n    }\n}`
     },
     // Go
     {
@@ -251,7 +251,7 @@ const COMPATIBLE_TECHNOLOGIES = [
                 <path d="M22.83 11.1c-.43-1.27-1.53-2.03-2.96-2.03-1.28 0-2.27.49-3.22 1.33.4.35.77.79 1.08 1.3.48-.5 1.06-.96 1.9-.96.84 0 1.4.47 1.57 1.17.03.1.04.2.04.32v.27c-.54-.02-1.18-.05-1.83-.05-2.16 0-3.35.5-4.16 1.5-.78.96-.9 2.14-.9 3.08 0 1.34.5 2.55 1.8 2.55.84 0 1.43-.37 1.91-.86.35.55.72 1.01 1.3 1.31.62.32 1.28.38 2.13.38 1.99 0 3.2-.95 3.85-2.6.54-1.34.38-2.5.03-3.28h-2.73v.02zm-1.16 3.73c-.48.75-1.12 1.06-1.83 1.06-.36 0-.72-.1-1-.32-.3-.23-.5-.56-.5-1.1 0-.8.36-1.42 1.06-1.8.56-.3 1.3-.42 2.23-.42.17 0 .35 0 .54.01-.03.72-.23 1.63-.5 2.57zM8.3 9.02H4.76c-.88 0-1.6.72-1.6 1.6v2.85c0 .88.72 1.6 1.6 1.6H8.3c1.52 0 3.04-1.36 3.04-3.03 0-1.66-1.52-3.02-3.04-3.02zm0 3.95H5.43v-.7H8.3s.36.1.36.43c0 .34-.36.26-.36.26v.01z" fill="#00ADD8"/>
             </svg>
         ),
-        code: `package main\n\nimport (\n    "bytes"\n    "fmt"\n    "net/http"\n)\n\nfunc main() {\n    jsonData := []byte(\`{"device_id": "sensor_01", "temp": 24.5}\`)\n    req, _ := http.NewRequest("POST", "https://api.ub.bitbros.in/v1/db/telemetry", bytes.NewBuffer(jsonData))\n    req.Header.Set("x-api-key", "ur_sec_golang")\n    req.Header.Set("Content-Type", "application/json")\n\n    client := &http.Client{}\n    resp, _ := client.Do(req)\n    fmt.Println("Status Code:", resp.StatusCode)\n}`
+        code: `package main\n\nimport (\n    "bytes"\n    "fmt"\n    "net/http"\n)\n\nfunc main() {\n    jsonData := []byte(\`{"device_id": "sensor_01", "temp": 24.5}\`)\n    req, _ := http.NewRequest("POST", "https://api.urbackend.in/v1/db/telemetry", bytes.NewBuffer(jsonData))\n    req.Header.Set("x-api-key", "ur_sec_golang")\n    req.Header.Set("Content-Type", "application/json")\n\n    client := &http.Client{}\n    resp, _ := client.Do(req)\n    fmt.Println("Status Code:", resp.StatusCode)\n}`
     },
     // Rust
     {
@@ -270,7 +270,7 @@ const COMPATIBLE_TECHNOLOGIES = [
                 <circle cx="12" cy="12" r="1.5" fill="#fff"/>
             </svg>
         ),
-        code: `use serde_json::json;\n\n#[tokio::main]\nasync fn main() -> Result<(), reqwest::Error> {\n    let client = reqwest::Client::new();\n    let body = json!({ "user_id": "usr_99", "status": "active" });\n\n    let res = client.post("https://api.ub.bitbros.in/v1/db/sessions")\n        .header("x-api-key", "ur_sec_rust")\n        .json(&body)\n        .send()\n        .await?;\n\n    println!("Response status: {}", res.status());\n    Ok(())\n}`
+        code: `use serde_json::json;\n\n#[tokio::main]\nasync fn main() -> Result<(), reqwest::Error> {\n    let client = reqwest::Client::new();\n    let body = json!({ "user_id": "usr_99", "status": "active" });\n\n    let res = client.post("https://api.urbackend.in/v1/db/sessions")\n        .header("x-api-key", "ur_sec_rust")\n        .json(&body)\n        .send()\n        .await?;\n\n    println!("Response status: {}", res.status());\n    Ok(())\n}`
     },
     // FastAPI
     {
@@ -287,7 +287,7 @@ const COMPATIBLE_TECHNOLOGIES = [
                 <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 15l-1-4H8l3-7v5h2l1 4h2l-3 7v-5z" fill="#009485"/>
             </svg>
         ),
-        code: `from fastapi import FastAPI, Depends\nimport httpx\n\napp = FastAPI()\n\n@app.get("/sync-data")\nasync def sync_data():\n    async with httpx.AsyncClient() as client:\n        res = await client.post(\n            "https://api.ub.bitbros.in/v1/db/syncs",\n            headers={"x-api-key": "ur_sec_fastapi"},\n            json={"status": "completed"}\n        )\n    return res.json()`
+        code: `from fastapi import FastAPI, Depends\nimport httpx\n\napp = FastAPI()\n\n@app.get("/sync-data")\nasync def sync_data():\n    async with httpx.AsyncClient() as client:\n        res = await client.post(\n            "https://api.urbackend.in/v1/db/syncs",\n            headers={"x-api-key": "ur_sec_fastapi"},\n            json={"status": "completed"}\n        )\n    return res.json()`
     },
     // Node.js
     {
@@ -304,7 +304,7 @@ const COMPATIBLE_TECHNOLOGIES = [
                 <path d="M12.008 2.532a1.826 1.826 0 0 0-.875.232L4.035 6.283a1.832 1.832 0 0 0-.875 1.557v7.919c0 .648.356 1.249.928 1.568l7.098 4.003c.254.143.57.225.886.225h.004c.316 0 .632-.082.886-.225l7.098-4.003c.572-.319.928-.92.928-1.568V8.592c0-.408-.106-.808-.306-1.158l-5.596 3.218-1.688.972-2.776 1.597-.004 3.197-2.36-1.362v-2.68l2.364-1.36V8.218l-2.364 1.36V6.915l.005-.004 2.78-1.6 5.59-3.215a1.818 1.818 0 0 0-.442-.564l-.006-.004-.04-.04c-.28-.228-.64-.36-1.016-.36h-.004z" fill="#339933"/>
             </svg>
         ),
-        code: `const { UrClient } = require('@urbackend/sdk');\n\n// Initialize with admin privileges\nconst ur = new UrClient({\n  endpoint: 'https://api.ub.bitbros.in',\n  apiKey: process.env.UR_ADMIN_KEY\n});\n\nasync function sendNewsletter() {\n  const result = await ur.mail.send({\n    template: 'newsletter',\n    to: 'subscribers@domain.com',\n    data: { week: '24' }\n  });\n  console.log('Emails dispatched:', result.success);\n}`
+        code: `const { UrClient } = require('@urbackend/sdk');\n\n// Initialize with admin privileges\nconst ur = new UrClient({\n  endpoint: 'https://api.urbackend.in',\n  apiKey: process.env.UR_ADMIN_KEY\n});\n\nasync function sendNewsletter() {\n  const result = await ur.mail.send({\n    template: 'newsletter',\n    to: 'subscribers@domain.com',\n    data: { week: '24' }\n  });\n  console.log('Emails dispatched:', result.success);\n}`
     }
 ];
 

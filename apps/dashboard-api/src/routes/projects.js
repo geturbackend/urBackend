@@ -34,6 +34,7 @@ const {
     toggleAuth,
     togglePublicSignup,
     updateAuthProviders,
+    updateAuthConfig,
     updateCollectionRls,
     listMailTemplates,
     listGlobalMailTemplates,
@@ -59,7 +60,7 @@ const {
     bulkCreateCollections
 } = require("../controllers/project.controller");
 
-const { createAdminUser, resetPassword, getUserDetails, updateAdminUser, listAdminUsers, deleteAdminUser, listUserSessions, revokeUserSession } = require('../controllers/userAuth.controller');
+const { createAdminUser, resetPassword, getUserDetails, updateAdminUser, updateAdminUserRole, listAdminUsers, deleteAdminUser, listUserSessions, revokeUserSession } = require('../controllers/userAuth.controller');
 
 const exportController = require('../controllers/dbExport.controller');
 const { syncSchema } = require('../controllers/syncSchema.controller');
@@ -158,6 +159,9 @@ router.patch('/:projectId/auth/public-signup', authMiddleware, authorizeProject(
 // PATCH REQ FOR SOCIAL AUTH PROVIDERS
 router.patch('/:projectId/auth/providers', authMiddleware, authorizeProject('admin'), planEnforcement.attachDeveloper, verifyEmail, planEnforcement.checkByokGate, updateAuthProviders);
 
+// PATCH REQ FOR AUTH ROLE CONFIG (RBAC)
+router.patch('/:projectId/auth/roles', authMiddleware, authorizeProject('admin'), verifyEmail, updateAuthConfig);
+
 // PATCH REQ FOR BYOD CONFIG
 router.patch('/:projectId/byod-config', authMiddleware, authorizeProject('admin'), planEnforcement.attachDeveloper, planEnforcement.checkByodGate, updateExternalConfig);
 
@@ -174,6 +178,7 @@ router.delete('/:projectId/members/:memberId', authMiddleware, authorizeProject(
 
 router.post('/:projectId/admin/users', authMiddleware, authorizeProject('admin'), loadProjectForAdmin, checkAuthEnabled, createAdminUser);
 router.patch('/:projectId/admin/users/:userId/password', authMiddleware, authorizeProject('admin'), loadProjectForAdmin, checkAuthEnabled, resetPassword);
+router.patch('/:projectId/admin/users/:userId/role', authMiddleware, authorizeProject('admin'), loadProjectForAdmin, checkAuthEnabled, updateAdminUserRole);
 router.get('/:projectId/admin/users', authMiddleware, authorizeProject(), loadProjectForAdmin, checkAuthEnabled, listAdminUsers);
 router.get('/:projectId/admin/users/:userId', authMiddleware, authorizeProject(), loadProjectForAdmin, checkAuthEnabled, getUserDetails);
 router.put('/:projectId/admin/users/:userId', authMiddleware, authorizeProject('admin'), loadProjectForAdmin, checkAuthEnabled, updateAdminUser);

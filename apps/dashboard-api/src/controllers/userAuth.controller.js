@@ -6,10 +6,10 @@ const {
     Project,
     redis,
     authEmailQueue,
-    loginSchema, signupSchema, userSignupSchema, resetPasswordSchema, onlyEmailSchema, verifyOtpSchema, changePasswordSchema, sanitize, AppError, ApiResponse,
+    loginSchema, signupSchema, userSignupSchema, resetPasswordSchema, onlyEmailSchema, verifyOtpSchema, changePasswordSchema, roleSlugSchema, sanitize, AppError, ApiResponse,
     getConnection,
     getCompiledModel,
-    getUserActiveSessions, getRefreshSession, revokeSessionChain
+    getUserActiveSessions, getRefreshSession, revokeSessionChain, revokeAllUserSessions
 } = require('@urbackend/common');
 
 const hasRequiredField = (usersColConfig, fieldKey) => {
@@ -612,6 +612,58 @@ module.exports.revokeUserSession = async (req, res, next) => {
         await revokeSessionChain(tokenId);
 
         return new ApiResponse({}, 'Session revoked successfully').send(res);
+    } catch (err) {
+        next(err);
+    }
+};
+
+// UPDATE USER ROLE (Admin)
+module.exports.updateAdminUserRole = async (req, res, next) => {
+    try {
+        const project = req.project;
+        const { userId } = req.params;
+        const { role } = req.body || {};
+
+        if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
+            return next(new AppError(400, 'Invalid user ID'));
+        }
+
+        const parsedRole = roleSlugSchema.safeParse(role);
+        if (!parsedRole.success) {
+            return next(new AppError(400, parsedRole.error.issues?.[0]?.message || 'Invalid role name'));
+        }
+        const nextRole = parsedRole.data;
+
+        const allowedRoles = Array.isArray(project?.authConfig?.roles) && project.authConfig.roles.length > 0
+            ? project.authConfig.roles
+            : null;
+        if (allowedRoles && !allowedRoles.includes(nextRole)) {
+            return next(new AppError(400, `Role '${nextRole}' is not allowed. Allowed roles: ${allowedRoles.join(', ')}`));
+        }
+
+        const usersColConfig = project.collections.find(c => c.name === 'users');
+        if (!usersColConfig) return next(new AppError(404, 'Auth collection not found'));
+
+        const connection = await getConnection(project._id);
+        const Model = getCompiledModel(connection, usersColConfig, project._id, project.resources.db.isExternal);
+
+        const updated = await Model.findOneAndUpdate(
+            { _id: new mongoose.Types.ObjectId(userId), isDeleted: { $ne: true } },
+            { $set: { role: nextRole } },
+            { new: true, runValidators: false, projection: { password: 0 } }
+        ).lean();
+
+        if (!updated) {
+            return next(new AppError(404, 'User not found in this project'));
+        }
+
+        if (typeof revokeAllUserSessions === 'function') {
+            await revokeAllUserSessions(project._id, userId).catch((revErr) => {
+                console.error('[rbac] Failed to revoke user sessions:', revErr?.message || revErr);
+            });
+        }
+
+        return new ApiResponse({ userId: String(updated._id), role: nextRole }, 'User role updated successfully').send(res);
     } catch (err) {
         next(err);
     }
