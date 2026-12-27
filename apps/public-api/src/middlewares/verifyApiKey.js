@@ -113,6 +113,15 @@ module.exports = async (req, res, next) => {
         );
       }
 
+      // Normalize authConfig so legacy projects without it still get cache hits
+      project.authConfig = {
+        defaultRole: project.authConfig?.defaultRole || "user",
+        roles:
+          Array.isArray(project.authConfig?.roles) && project.authConfig.roles.length > 0
+            ? project.authConfig.roles
+            : ["user", "admin"],
+      };
+
       const cacheKey = isSecret
         ? hashedApi
         : project[keyField] === apiKey

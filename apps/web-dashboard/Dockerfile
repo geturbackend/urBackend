@@ -24,6 +24,8 @@ WORKDIR /app/apps/web-dashboard
 # Note: VITE_ variables must be available at build time for Vite
 ARG VITE_API_URL=http://localhost:1234
 ENV VITE_API_URL=$VITE_API_URL
+ARG VITE_PUBLIC_API_URL=http://localhost:1235
+ENV VITE_PUBLIC_API_URL=$VITE_PUBLIC_API_URL
 
 RUN npm run build
 

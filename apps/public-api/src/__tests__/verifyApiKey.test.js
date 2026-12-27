@@ -214,6 +214,9 @@ describe('verifyApiKey middleware', () => {
         const stale = makeProject();
         delete stale.authConfig;
         getProjectByApiKeyCache.mockResolvedValueOnce(stale);
+        const legacyFromDb = makeProject();
+        delete legacyFromDb.authConfig;
+        mockLean.mockResolvedValueOnce(legacyFromDb);
         const req = makeReq({ headers: { 'x-api-key': 'pk_live_stalecache' } });
         const res = makeRes();
 
@@ -221,6 +224,12 @@ describe('verifyApiKey middleware', () => {
 
         expect(deleteProjectByApiKeyCache).toHaveBeenCalledWith('pk_live_stalecache');
         expect(Project.findOne).toHaveBeenCalled();
+        expect(setProjectByApiKeyCache).toHaveBeenCalledWith(
+            expect.any(String),
+            expect.objectContaining({
+                authConfig: { defaultRole: 'user', roles: ['user', 'admin'] },
+            }),
+        );
         expect(next).toHaveBeenCalled();
     });
 });

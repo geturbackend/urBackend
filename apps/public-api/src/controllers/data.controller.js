@@ -37,8 +37,33 @@ const containsBlockedAggregationStage = (pipeline = []) => {
   );
 };
 
+/**
+ * Atomically reserves `bytes` against the project's live databaseLimit in MongoDB
+ * (avoiding stale API-key cached `databaseUsed` and concurrent write races).
+ */
+const reserveDatabaseBytes = async (projectId, bytes) => {
+  if (!bytes || bytes <= 0) return true;
+  const result = await Project.updateOne(
+    {
+      _id: projectId,
+      $expr: {
+        $lte: [{ $add: [{ $ifNull: ["$databaseUsed", 0] }, bytes] }, "$databaseLimit"],
+      },
+    },
+    { $inc: { databaseUsed: bytes } },
+  );
+  return result?.matchedCount > 0;
+};
+
+const adjustDatabaseBytes = async (projectId, delta) => {
+  if (!delta) return;
+  await Project.updateOne({ _id: projectId }, { $inc: { databaseUsed: delta } });
+};
+
 // INSERT DATA
 module.exports.insertData = async (req, res, next) => {
+  let reservedBytes = 0;
+  let projectIdForRollback = null;
   try {
     let start;
     if (isDebug) start = performance.now();
@@ -69,9 +94,12 @@ module.exports.insertData = async (req, res, next) => {
         ? safeData
         : { ...safeData, _id: new mongoose.Types.ObjectId() };
       docSize = mongoose.mongo.BSON.calculateObjectSize(docForSize);
-      if ((project.databaseUsed || 0) + docSize > project.databaseLimit) {
+      const reserved = await reserveDatabaseBytes(project._id, docSize);
+      if (!reserved) {
         return next(new AppError(403, "Database limit exceeded."));
       }
+      reservedBytes = docSize;
+      projectIdForRollback = project._id;
     }
 
     const connection = await getConnection(project._id);
@@ -83,12 +111,13 @@ module.exports.insertData = async (req, res, next) => {
     );
 
     const result = await Model.create(safeData);
+    reservedBytes = 0;
 
-    if (!project.resources.db.isExternal) {
-      await Project.updateOne(
-        { _id: project._id },
-        { $inc: { databaseUsed: docSize } },
+    if (!project.resources.db.isExternal && result) {
+      const actualSize = mongoose.mongo.BSON.calculateObjectSize(
+        result.toObject ? result.toObject() : result,
       );
+      await adjustDatabaseBytes(project._id, actualSize - docSize);
     }
 
     await webhookQueue.add('trigger-webhook', {
@@ -101,6 +130,9 @@ module.exports.insertData = async (req, res, next) => {
     if (isDebug) console.log(`[DEBUG] insert data took ${(performance.now() - start).toFixed(2)}ms`);
     return new ApiResponse(result).send(res, 201);
   } catch (err) {
+    if (reservedBytes > 0 && projectIdForRollback) {
+      await adjustDatabaseBytes(projectIdForRollback, -reservedBytes).catch(() => {});
+    }
     if (process.env.NODE_ENV !== 'test') {
       console.error(err);
     }
@@ -593,33 +625,41 @@ module.exports.updateSingleData = async (req, res, next) => {
       }
       const sizeDelta = newSize - oldSize;
 
-      // 3. Enforce quota if size is increasing
+      // 3. Atomically reserve quota if size is increasing
+      let reservedDelta = 0;
       if (sizeDelta > 0) {
-        if ((project.databaseUsed || 0) + sizeDelta > project.databaseLimit) {
+        const reserved = await reserveDatabaseBytes(project._id, sizeDelta);
+        if (!reserved) {
           return next(new AppError(403, "Storage quota exceeded. Please upgrade your plan."));
         }
+        reservedDelta = sizeDelta;
       }
 
-      // 4. Update the document atomically
-      result = await Model.findOneAndUpdate(
-        queryFilter,
-        mongoUpdate,
-        { new: true, runValidators: true },
-      ).lean();
+      // 4. Update the document atomically (release reservation on failure/miss)
+      try {
+        result = await Model.findOneAndUpdate(
+          queryFilter,
+          mongoUpdate,
+          { new: true, runValidators: true },
+        ).lean();
+      } catch (updateErr) {
+        if (reservedDelta > 0) {
+          await adjustDatabaseBytes(project._id, -reservedDelta).catch(() => {});
+        }
+        throw updateErr;
+      }
 
       if (!result) {
+        if (reservedDelta > 0) {
+          await adjustDatabaseBytes(project._id, -reservedDelta).catch(() => {});
+        }
         return next(new AppError(404, "Document not found."));
       }
 
-      // 5. Apply actual delta atomically
+      // 5. Reconcile actual delta atomically against reservation
       const actualNewSize = mongoose.mongo.BSON.calculateObjectSize(result);
       const actualDelta = actualNewSize - oldSize;
-      if (actualDelta !== 0) {
-        await Project.findByIdAndUpdate(
-          project._id,
-          { $inc: { databaseUsed: actualDelta } }
-        );
-      }
+      await adjustDatabaseBytes(project._id, actualDelta - reservedDelta);
     } else {
       // External DB or pure atomic $inc (no size growth)
       result = await Model.findOneAndUpdate(
@@ -739,6 +779,7 @@ module.exports.upsertData = async (req, res, next) => {
     );
 
     const existing = await Model.findOne(mergedFilter).lean();
+    let reservedDelta = 0;
     if (!project.resources.db.isExternal) {
       const oldEstimatedSize = existing ? mongoose.mongo.BSON.calculateObjectSize(existing) : 0;
       const baseCandidate = existing
@@ -752,22 +793,34 @@ module.exports.upsertData = async (req, res, next) => {
         newEstimatedSize += mongoose.mongo.BSON.calculateObjectSize(updateDoc.$addToSet);
       }
       const estimatedDelta = newEstimatedSize - oldEstimatedSize;
-      if (estimatedDelta > 0 && (project.databaseUsed || 0) + estimatedDelta > project.databaseLimit) {
-        return next(new AppError(403, "Database limit exceeded."));
+      if (estimatedDelta > 0) {
+        const reserved = await reserveDatabaseBytes(project._id, estimatedDelta);
+        if (!reserved) {
+          return next(new AppError(403, "Database limit exceeded."));
+        }
+        reservedDelta = estimatedDelta;
       }
     }
 
-    const writeMeta = await Model.findOneAndUpdate(
-      mergedFilter,
-      updateDoc,
-      {
-        new: true,
-        upsert: true,
-        runValidators: true,
-        setDefaultsOnInsert: true,
-        includeResultMetadata: true,
-      },
-    ).lean();
+    let writeMeta;
+    try {
+      writeMeta = await Model.findOneAndUpdate(
+        mergedFilter,
+        updateDoc,
+        {
+          new: true,
+          upsert: true,
+          runValidators: true,
+          setDefaultsOnInsert: true,
+          includeResultMetadata: true,
+        },
+      ).lean();
+    } catch (upsertErr) {
+      if (reservedDelta > 0) {
+        await adjustDatabaseBytes(project._id, -reservedDelta).catch(() => {});
+      }
+      throw upsertErr;
+    }
 
     const result = writeMeta && Object.prototype.hasOwnProperty.call(writeMeta, 'value')
       ? writeMeta.value
@@ -780,10 +833,10 @@ module.exports.upsertData = async (req, res, next) => {
     if (!project.resources.db.isExternal && result) {
       const oldSize = wasUpdated && existing ? mongoose.mongo.BSON.calculateObjectSize(existing) : 0;
       const newSize = mongoose.mongo.BSON.calculateObjectSize(result);
-      const delta = newSize - oldSize;
-      if (delta !== 0) {
-        await Project.updateOne({ _id: project._id }, { $inc: { databaseUsed: delta } });
-      }
+      const actualDelta = newSize - oldSize;
+      await adjustDatabaseBytes(project._id, actualDelta - reservedDelta);
+    } else if (reservedDelta > 0) {
+      await adjustDatabaseBytes(project._id, -reservedDelta).catch(() => {});
     }
 
     await webhookQueue.add('trigger-webhook', {
