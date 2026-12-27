@@ -93,3 +93,60 @@ const response = await client.mail.send({
 
 console.log(response.id);
 ```
+
+---
+
+## sendBatch
+
+Send up to 100 direct-mode emails in one request.
+
+```typescript
+sendBatch(payloads: SendBatchMailPayload[]): Promise<unknown[]>
+```
+
+Each item takes `to`, an optional `replyTo`, `subject`, and at least one of `html` or `text`. Batch sends do not support templates, so `templateId`, `templateName`, and `variables` are not accepted. The result contains one provider result per item. Treat each item independently, because some can succeed while others fail.
+
+**Example**
+
+```typescript
+const results = await client.mail.sendBatch([
+  { to: 'a@example.com', replyTo: 'support@acme.com', subject: 'Hi A', html: '<p>A</p>' },
+  { to: 'b@example.com', subject: 'Hi B', text: 'Hello B' }
+]);
+```
+
+See the [Mail Platform guide](/guides/mail-platform) for validation rules and quota behavior.
+
+---
+
+## getLogs
+
+List the mail logs for your project, newest first.
+
+```typescript
+getLogs(params?: { page?: number; limit?: number }): Promise<MailLogsResponse>
+```
+
+`limit` defaults to 50 and is capped at 100. The response contains `items`, `total`, `page`, and `limit`. Each item includes fields such as `resendEmailId`, `to`, `subject`, `status`, `usingByok`, and `sentAt`.
+
+**Example**
+
+```typescript
+const { items, total } = await client.mail.getLogs({ page: 1, limit: 20 });
+```
+
+---
+
+## getLog
+
+Fetch the live delivery status of one email by its Resend email ID.
+
+```typescript
+getLog(resendId: string): Promise<Record<string, unknown>>
+```
+
+**Example**
+
+```typescript
+const status = await client.mail.getLog('re_123');
+```

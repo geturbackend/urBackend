@@ -39,6 +39,24 @@ Updates one or more Row-Level Security settings on an existing collection withou
   Whether writes require an authenticated user JWT.
 </ParamField>
 
+<ParamField body="readRoles" type="string[]">
+  User roles allowed to read the collection with `pk_live`. An empty array removes the restriction. See [Role-based access](/concepts/row-level-security#role-based-access).
+</ParamField>
+
+<ParamField body="writeRoles" type="string[]">
+  User roles allowed to insert, update, and upsert documents with `pk_live`. An empty array removes the restriction.
+</ParamField>
+
+<ParamField body="deleteRoles" type="string[]">
+  User roles allowed to delete documents with `pk_live`. An empty array removes the restriction.
+</ParamField>
+
+<ParamField body="bypassRoles" type="string[]">
+  User roles that skip role rules and ownership checks on this collection.
+</ParamField>
+
+Each role list accepts up to 20 role names. Fields you omit keep their current values.
+
 ### Code examples
 
 <CodeGroup>

@@ -1,0 +1,103 @@
+---
+title: "Upsert Document"
+description: "Atomically update the first document that matches a filter, or insert a new document when none match, in a single urBackend API request."
+---
+
+## POST `/api/data/:collectionName/upsert`
+
+Updates the first document that matches `filter`. When no document matches, urBackend inserts a new one. The lookup and the write happen in one atomic operation, so concurrent requests cannot create duplicates the way a separate read and insert can.
+
+Use upsert for records keyed by a natural value, such as a daily stats document per date or a settings document per user.
+
+### Required header
+
+`x-api-key`: `sk_live_…` by default. `pk_live_…` is accepted only when the collection has **RLS enabled** and the request includes `Authorization: Bearer <accessToken>`.
+
+### Path parameters
+
+<ParamField path="collectionName" type="string" required>
+  The name of the collection to upsert into.
+</ParamField>
+
+### Request body
+
+<ParamField body="filter" type="object" required>
+  A non-empty object of field values that identifies the document, for example `{ "date": "2026-12-27" }`. Keys cannot start with `$`, contain `.`, or be `isDeleted` or `deletedAt`. Soft-deleted documents never match. When urBackend inserts a new document, it copies the `filter` fields into it.
+</ParamField>
+
+<ParamField body="data" type="object" required>
+  The changes to apply. Send plain fields to set them, or use the same [atomic update operators](/api-reference/data/update#atomic-update-operators) as `PATCH`: `$set`, `$inc`, `$unset`, `$push`, `$pull`, and `$addToSet`.
+</ParamField>
+
+### RLS behavior
+
+When using `pk_live` with RLS enabled:
+
+- urBackend limits the match to documents the authenticated user owns, and sets the owner field on any document it inserts.
+- If `filter` includes the owner field, it must equal the user's ID. Otherwise the request is rejected with `403 RLS owner mismatch`.
+- `data` cannot change the owner field.
+- The collection's `writeRoles` apply. See [Role-based access](/concepts/row-level-security#role-based-access).
+
+Collections whose owner field is `_id` do not support upsert with `pk_live`.
+
+### Response
+
+urBackend returns `200` with message `"Updated"` when it updated an existing document, or `201` with message `"Created"` when it inserted one. `data` contains the resulting document. Webhooks fire `document.updated` or `document.inserted` to match.
+
+### Code examples
+
+<CodeGroup>
+
+```javascript fetch
+const res = await fetch('https://api.urbackend.in/api/data/daily_stats/upsert', {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json',
+    'x-api-key': 'sk_live_YOUR_SECRET_KEY'
+  },
+  body: JSON.stringify({
+    filter: { date: '2026-12-27' },
+    data: { $inc: { visits: 1 } }
+  })
+});
+
+const { data, message } = await res.json();
+console.log(message, data); // "Created" on the first call, "Updated" after
+```
+
+```bash curl
+curl -X POST "https://api.urbackend.in/api/data/daily_stats/upsert" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: sk_live_YOUR_SECRET_KEY" \
+  -d '{"filter": {"date": "2026-12-27"}, "data": {"$inc": {"visits": 1}}}'
+```
+
+</CodeGroup>
+
+### Success response
+
+```json
+{
+  "success": true,
+  "data": {
+    "_id": "64fd1234abcd5678ef901234",
+    "date": "2026-12-27",
+    "visits": 1,
+    "isDeleted": false,
+    "deletedAt": null,
+    "createdAt": "2026-12-27T10:30:00.000Z",
+    "updatedAt": "2026-12-27T10:30:00.000Z"
+  },
+  "message": "Created"
+}
+```
+
+### Errors
+
+| Status | Cause |
+| :--- | :--- |
+| `400 Bad Request` | Missing or empty `filter`, missing `data`, invalid filter field, schema validation failed, or a disallowed update operator |
+| `401 Unauthorized` | Missing/invalid API key, or missing Bearer token with `pk_live` |
+| `403 Forbidden` | `pk_live` without RLS, owner mismatch, attempt to change the owner field, role not in `writeRoles`, or database limit exceeded |
+| `404 Not Found` | Collection does not exist |
+| `409 Conflict` | The write would violate a unique field constraint |

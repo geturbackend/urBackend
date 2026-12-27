@@ -43,6 +43,32 @@ A JSON object containing the fields to update and their new values.
   the update body entirely.
 </Warning>
 
+### Atomic update operators
+
+Instead of plain fields, the body can contain MongoDB update operators. urBackend applies them in a single atomic write, so concurrent requests do not overwrite each other. Use them for counters, tags, and other fields that many clients change at once.
+
+| Operator | Effect |
+| :--- | :--- |
+| `$set` | Set field values. Values are validated against the collection schema. |
+| `$inc` | Add a finite number to a `Number` field. Use a negative value to decrement. |
+| `$unset` | Remove a field. Required fields cannot be unset. |
+| `$push` | Append a value to an `Array` field. Use `{ "$each": [...] }` to append several values. |
+| `$pull` | Remove matching values from an `Array` field. |
+| `$addToSet` | Append a value to an `Array` field only if it is not already present. Supports `$each`. |
+
+```json
+{
+  "$inc": { "views": 1 },
+  "$addToSet": { "tags": "featured" }
+}
+```
+
+Operator updates follow these rules:
+
+- You cannot mix plain fields with operators in the same body. Wrap plain fields in `$set`.
+- Any other operator returns `400` with `Update operator '<op>' is not allowed.`
+- `_id`, `__v`, `isDeleted`, and `deletedAt` cannot be modified. With `pk_live` on an RLS-enabled collection, the owner field cannot be modified either.
+
 ### RLS behavior
 
 When using `pk_live` with RLS enabled, urBackend fetches the existing document and compares its owner field against the authenticated user's ID. If they don't match, the request is rejected with `403`.
@@ -127,6 +153,28 @@ const { data } = await res.json();
 console.log('Updated document:', data);
 ```
 
+```javascript PATCH — atomic operators
+const postId = '64fd1234abcd5678ef901234';
+
+const res = await fetch(
+  `https://api.urbackend.in/api/data/posts/${postId}`,
+  {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': 'sk_live_YOUR_SECRET_KEY'
+    },
+    body: JSON.stringify({
+      $inc: { 'meta.views': 1 },
+      $addToSet: { tags: 'featured' }
+    })
+  }
+);
+
+const { data } = await res.json();
+console.log('Updated document:', data);
+```
+
 ```bash curl
 curl -X PUT "https://api.urbackend.in/api/data/posts/64fd1234abcd5678ef901234" \
   -H "Content-Type: application/json" \
@@ -162,7 +210,7 @@ curl -X PUT "https://api.urbackend.in/api/data/posts/64fd1234abcd5678ef901234" \
 
 | Status | Cause |
 | :--- | :--- |
-| `400 Bad Request` | Schema validation failed |
+| `400 Bad Request` | Schema validation failed, or an invalid or disallowed update operator |
 | `401 Unauthorized` | Missing/invalid API key, or missing Bearer token on an RLS-enabled collection |
-| `403 Forbidden` | `pk_live` without RLS, owner field mismatch, or attempt to change the owner field |
+| `403 Forbidden` | `pk_live` without RLS, owner field mismatch, attempt to change the owner field, or the user's role is not in the collection's `writeRoles` |
 | `404 Not Found` | No document with that ID exists |

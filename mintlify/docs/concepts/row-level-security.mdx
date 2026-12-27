@@ -7,7 +7,7 @@ description: "Row-Level Security lets authenticated frontend users safely write 
 
 By default, your `pk_live` key is read-only. Any write attempt with it is blocked. This is safe for public reads, but it means your frontend cannot create or update documents on behalf of a logged-in user without sending your `sk_live` key — which you must never do.
 
-**Row-Level Security (RLS)** solves this by gating `pk_live` writes on user identity. When you enable RLS on a collection, urBackend allows `pk_live` write requests — but only when the request carries a valid user JWT, and only for documents the authenticated user owns. Users cannot read or modify each other's data.
+**Row-Level Security (RLS)** solves this by gating `pk_live` writes on user identity. When you enable RLS on a collection, urBackend allows `pk_live` write requests — but only when the request carries a valid user JWT, and only for documents the authenticated user owns. Users cannot read or modify each other's data unless you grant their role [bypass access](#collection-role-rules).
 
 This is the correct pattern for user-generated content: posts, comments, profile data, preferences, and anything else where each record belongs to one user.
 
@@ -58,6 +58,53 @@ Additionally, attempting to change the owner field in a `PATCH` or `PUT` body is
 
 The `sk_live` key always has full write access and is never subject to RLS checks. This lets your server-side code manage data freely regardless of collection settings.
 
+## Role-based access
+
+On top of ownership, you can restrict `pk_live` access to a collection by user role. Role rules apply only when RLS is enabled on the collection, and `sk_live` requests ignore them.
+
+### User roles
+
+Every project user has a role. By default, a project defines the roles `user` and `admin`, and new users get the default role `user`. urBackend assigns the default role on sign-up and ignores any `role` field the client sends, so users cannot pick their own role. Users also cannot change their role through `PUT /api/userAuth/update-profile`.
+
+urBackend embeds the user's role in the access token it issues on sign-up, login, social login, and token refresh. RLS reads the role from that token.
+
+To change a user's role, use either of these:
+
+- In the [urBackend Dashboard](https://app.urbackend.in), open the **Auth** tab and pick a new value in the user's **Role** column.
+- From your server, call `PATCH /api/userAuth/admin/users/:userId/role` with your `sk_live` key and a body of `{ "role": "admin" }`, or use [`client.auth.setUserRole`](/sdk/auth#setuserrole).
+
+The role must be one of the project's roles. Role names start with a lowercase letter and contain only lowercase letters, numbers, `_`, or `-`, up to 32 characters.
+
+<Warning>
+  Changing a role revokes all of that user's refresh sessions. The user must log in again to get an access token that carries the new role. An access token issued before the change keeps the old role until it expires.
+</Warning>
+
+### Collection role rules
+
+Each collection's RLS settings accept four optional role lists. An empty list means no role restriction for that operation.
+
+| Setting | Effect |
+|---------|--------|
+| `readRoles` | Reads require a user Bearer token whose role is in this list. |
+| `writeRoles` | Inserts, updates, and upserts (`POST`, `PUT`, `PATCH`) require a role in this list. |
+| `deleteRoles` | Deletes require a role in this list. |
+| `bypassRoles` | Users with a role in this list skip role rules and ownership checks. They can read and modify every document in the collection. |
+
+Role rules add to ownership checks. A user whose role is in `writeRoles` can still only modify documents they own, unless their role is also in `bypassRoles`. Writes still require a valid user Bearer token, even for bypass roles.
+
+To set role rules in the dashboard, open the collection's RLS settings in the **Database** tab and fill in **Read Roles**, **Write Roles**, **Delete Roles**, and **Bypass Roles** as comma-separated lists. From your server, send the same fields to [`PATCH /api/schemas/:collectionName/rls`](/api-reference/schemas/update-rls). Each list accepts up to 20 roles.
+
+```json
+{
+  "enabled": true,
+  "mode": "public-read",
+  "ownerField": "userId",
+  "writeRoles": ["user", "admin"],
+  "deleteRoles": ["admin"],
+  "bypassRoles": ["admin"]
+}
+```
+
 ## Behavior matrix
 
 | Request type | Key | Token | RLS enabled | Result |
@@ -81,6 +128,9 @@ The `sk_live` key always has full write access and is never subject to RLS check
 | `RLS owner mismatch` | The JWT's `userId` does not match the document's owner field | Ensure the user is only writing or modifying their own documents |
 | `Insert denied` (when ownerField is `_id`) | `_id` cannot be used as an owner field for new inserts | Change the owner field to `userId` or another writable field |
 | `Owner field immutable` | A `PATCH` or `PUT` body included the owner field | Remove the owner field from the update body |
+| `Your role does not have read access to this collection.` | The collection has `readRoles` and the user's role is not in the list | Assign the user an allowed role, or update `readRoles` |
+| `Your role does not have write access to this collection.` | The collection has `writeRoles` and the user's role is not in the list | Assign the user an allowed role, or update `writeRoles` |
+| `Your role does not have delete access to this collection.` | The collection has `deleteRoles` and the user's role is not in the list | Assign the user an allowed role, or update `deleteRoles` |
 
 ## Example: user creates a post
 

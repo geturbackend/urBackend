@@ -149,6 +149,7 @@
               "api-reference/data/insert",
               "api-reference/data/bulk-insert",
               "api-reference/data/update",
+              "api-reference/data/upsert",
               "api-reference/data/delete"
             ]
           },
