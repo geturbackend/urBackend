@@ -78,6 +78,9 @@ If the collection has **RLS** enabled:
     <ResponseField name="limit" type="number">
       Number of results per page.
     </ResponseField>
+    <ResponseField name="hasMore" type="boolean">
+      `true` when more results exist after this page.
+    </ResponseField>
   </Expandable>
 </ResponseField>
 
@@ -154,7 +157,8 @@ const res = await fetch('https://api.urbackend.in/api/data/notes', {
     ],
     "total": 42,
     "page": 1,
-    "limit": 10
+    "limit": 10,
+    "hasMore": true
   },
   "message": "Data fetched successfully"
 }

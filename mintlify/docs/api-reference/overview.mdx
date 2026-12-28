@@ -81,6 +81,7 @@ On error, `success` is `false` and `data` is omitted or empty. The `message` fie
 | **Auth** | `POST` | `/api/userAuth/reset-password` | Reset password using OTP |
 | **Auth** | `PUT` | `/api/userAuth/update-profile` | Update the current user's profile |
 | **Auth** | `PUT` | `/api/userAuth/change-password` | Change the current user's password |
+| **Auth** | `PATCH` | `/api/userAuth/admin/users/:userId/role` | Assign a role to a user (`sk_live`) |
 | **Schemas** | `GET` | `/api/schemas` | List all collection schemas |
 | **Schemas** | `GET` | `/api/schemas/:collectionName` | Get a collection's schema and RLS config |
 | **Schemas** | `POST` | `/api/schemas` | Create a new collection schema (`sk_live`) |
@@ -92,6 +93,7 @@ On error, `success` is `false` and `data` is omitted or empty. The `message` fie
 | **Data** | `POST` | `/api/data/:collectionName` | Insert a new document |
 | **Data** | `PUT` | `/api/data/:collectionName/:id` | Full update of a document by ID |
 | **Data** | `PATCH` | `/api/data/:collectionName/:id` | Partial update of a document by ID |
+| **Data** | `POST` | `/api/data/:collectionName/upsert` | Update the first matching document or insert a new one |
 | **Data** | `DELETE` | `/api/data/:collectionName/:id` | Delete a document by ID |
 | **Storage** | `POST` | `/api/storage/upload` | Upload a file and receive a public CDN URL |
 | **Storage** | `DELETE` | `/api/storage/file` | Delete a file by its stored path |

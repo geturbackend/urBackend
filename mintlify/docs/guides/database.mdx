@@ -165,6 +165,19 @@ const res = await fetch(`https://api.urbackend.in/api/data/posts/${postId}`, {
 });
 ```
 
+To change counters or arrays without reading the document first, send atomic operators such as `$inc`, `$push`, or `$addToSet` in the `PATCH` body. To update a document by a field value, or create it when it does not exist yet, use `POST /api/data/:collectionName/upsert`. See [Update document](/api-reference/data/update#atomic-update-operators) and [Upsert document](/api-reference/data/upsert).
+
+```javascript
+await fetch(`https://api.urbackend.in/api/data/posts/${postId}`, {
+  method: 'PATCH',
+  headers: {
+    'Content-Type': 'application/json',
+    'x-api-key': 'sk_live_YOUR_KEY'
+  },
+  body: JSON.stringify({ $inc: { views: 1 } })
+});
+```
+
 ## Soft delete and trash
 
 When you delete a document using `DELETE /api/data/:collectionName/:id`, your backend moves it to the trash instead of removing it immediately.
@@ -292,5 +305,5 @@ Once verification passes, the dashboard shows **Connected to external MongoDB** 
 | --- | --- | --- |
 | `400 Bad Request` | Schema validation failed (wrong type or missing required field) | Check the error message and fix the request body |
 | `401 Unauthorized` | Missing or invalid API key, or missing JWT for `pk_live` writes with RLS | Add a valid `x-api-key` and, if required, `Authorization: Bearer <token>` |
-| `403 Forbidden` | Owner mismatch under RLS, or write attempted with `pk_live` when RLS is disabled | Ensure the user is writing their own data, or use `sk_live` for server-side writes |
+| `403 Forbidden` | Owner mismatch under RLS, the user's role is not allowed by the collection's role rules, or write attempted with `pk_live` when RLS is disabled | Ensure the user is writing their own data with an allowed role, or use `sk_live` for server-side writes |
 | `404 Not Found` | Collection or document ID does not exist | Verify the collection name and document `_id` |

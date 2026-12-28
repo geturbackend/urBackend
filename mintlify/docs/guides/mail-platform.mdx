@@ -233,12 +233,10 @@ curl -X POST "https://api.urbackend.in/api/mail/send-batch" \
 import { UrBackendClient } from 'urbackend-sdk';
 
 const client = new UrBackendClient({ apiKey: process.env.URB_SECRET_KEY! });
-const result = await client.request('POST', '/api/mail/send-batch', {
-  body: [
-    { to: 'a@example.com', replyTo: 'support@acme.com', subject: 'Hi A', html: '<p>A</p>' },
-    { to: 'b@example.com', subject: 'Hi B', text: 'Hello B' }
-  ]
-});
+const result = await client.mail.sendBatch([
+  { to: 'a@example.com', replyTo: 'support@acme.com', subject: 'Hi A', html: '<p>A</p>' },
+  { to: 'b@example.com', subject: 'Hi B', text: 'Hello B' }
+]);
 console.log(result);
 ```
 
@@ -274,7 +272,7 @@ curl "https://api.urbackend.in/api/mail/logs" \
 ```
 
 ```ts JavaScript SDK
-const logs = await client.request('GET', '/api/mail/logs');
+const logs = await client.mail.getLogs();
 console.log(logs);
 ```
 
@@ -304,7 +302,7 @@ curl "https://api.urbackend.in/api/mail/logs/re_123" \
 ```
 
 ```ts JavaScript SDK
-const status = await client.request('GET', '/api/mail/logs/re_123');
+const status = await client.mail.getLog('re_123');
 console.log(status.dbLog, status.resendStatus);
 ```
 

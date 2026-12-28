@@ -182,6 +182,28 @@ logout(token?: string): Promise<{ success: boolean; message: string }>
 
 ---
 
+## `setUserRole`
+
+Assign a role to a project user. The role must be one of your project's roles (`user` and `admin` by default). See [Role-based access](/concepts/row-level-security#role-based-access) for how roles gate collection access.
+
+<Warning>
+Requires a **Secret Key** (`sk_live_...`). Call this method only from server-side code.
+</Warning>
+
+```typescript
+setUserRole(userId: string, role: string): Promise<{ userId: string; role: string }>
+```
+
+urBackend revokes all of the user's refresh sessions when the role changes. The user must log in again to receive an access token with the new role.
+
+**Example**
+
+```typescript
+await client.auth.setUserRole('64fd0000abcd5678ef900001', 'admin');
+```
+
+---
+
 ## Manual token management
 
 If you need to manage tokens manually (for example, after social auth or when restoring a session in a non-browser environment), you can use these helper methods:
