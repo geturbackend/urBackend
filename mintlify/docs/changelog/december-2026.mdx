@@ -3,6 +3,22 @@ title: December 2026
 description: "What's new in urBackend: new features, improvements, and fixes."
 ---
 
+<Update label="2026-12-28" description="Week of 2026-12-21 to 2026-12-27" tags={["Feature", "Improvement", "Fix"]}>
+## New features
+
+- **Role-based access for collections**: Each project now has a list of user roles (`user` and `admin` by default) and a default role for new signups. You can restrict a collection's reads, writes and deletes to specific roles, and let bypass roles skip Row-Level Security entirely. Set them under **Read Roles**, **Write Roles**, **Delete Roles** and **Bypass Roles** in the dashboard. Change a user's role from the dashboard user table, or from your server with your `sk_live` secret key using `client.auth.setUserRole()`. Requests from a role without access return `403 Forbidden`. See [Row-Level Security](/concepts/row-level-security) and [Auth SDK](/sdk/auth). (by [@yash-pouranik](https://github.com/yash-pouranik) in [#430](https://github.com/geturbackend/urbackend/pull/430))
+- **Atomic updates and upsert**: `PATCH` updates now accept the MongoDB operators `$set`, `$inc`, `$unset`, `$push`, `$pull` and `$addToSet`, so you can bump counters or edit arrays without reading the document first. A new `POST /api/data/:collection/upsert` endpoint updates the first matching document or inserts a new one in a single step. The SDKs add `increment()` and `upsert()` helpers. See [Update Document](/api-reference/data/update) and [Database SDK](/sdk/database). (by [@yash-pouranik](https://github.com/yash-pouranik) in [#430](https://github.com/geturbackend/urbackend/pull/430))
+
+## Improvements
+
+- **More database helpers in the SDKs**: The TypeScript SDK adds `getAllPaginated()` and `fetchAllPages()` for paginated reads, `findOne()` and `exists()` for quick lookups, and `aggregate()` for aggregation pipelines. The Python SDK adds `aggregate()`, `increment()` and `upsert()`. See [Database SDK](/sdk/database). (by [@yash-pouranik](https://github.com/yash-pouranik) in [#430](https://github.com/geturbackend/urbackend/pull/430))
+- **Batch emails and mail logs in the TypeScript SDK**: Send several emails in one call with `client.mail.sendBatch()`, and read your project's sent mail with `client.mail.getLogs()` and `client.mail.getLog()`. See [Mail SDK](/sdk/mail). (by [@yash-pouranik](https://github.com/yash-pouranik) in [#430](https://github.com/geturbackend/urbackend/pull/430))
+
+## Bug fixes
+
+- **SDKs default to `api.urbackend.in`**: The TypeScript and Python SDKs now send requests to `https://api.urbackend.in` by default instead of the deprecated `api.ub.bitbros.in` host, so you no longer need to set `baseUrl` yourself. Browser sessions that rely only on cookies from the old host can't refresh on the new one, so those users need to sign in again. See [SDK overview](/sdk/overview). (by [@yash-pouranik](https://github.com/yash-pouranik) in [#430](https://github.com/geturbackend/urbackend/pull/430))
+</Update>
+
 <Update label="2026-12-14" description="Week of 2026-12-07 to 2026-12-13" tags={["Feature", "Improvement"]}>
 ## New features
 
