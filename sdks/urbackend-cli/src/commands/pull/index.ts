@@ -29,6 +29,9 @@ export async function pullCommand(): Promise<void> {
     const project = await getProject(projectId);
 
     if (!project.collections || project.collections.length === 0) {
+      // An empty list means the remote has no collections, so local copies are stale.
+      // A missing list is left alone: it says nothing about the remote.
+      if (project.collections) clearSchemaFiles();
       logger.info("This project has no collections defined yet.");
       return;
     }
