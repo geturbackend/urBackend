@@ -926,6 +926,11 @@ function getLocalSchemas() {
   }
   return schemas;
 }
+function hasSchemaFiles() {
+  const schemasDir = getSchemasDir();
+  if (!fs2.existsSync(schemasDir)) return false;
+  return fs2.readdirSync(schemasDir).some((file) => file.endsWith(".json"));
+}
 function clearSchemaFiles() {
   const schemasDir = getSchemasDir();
   if (!fs2.existsSync(schemasDir)) return;
@@ -1077,6 +1082,12 @@ Next, run 'ub generate' to create your TypeScript types.`);
       process.exitCode = 1;
       return;
     }
+    const fsError = error;
+    if (fsError.syscall) {
+      logger.error(`Failed to update local schemas in .ub/schemas/: ${fsError.message}`);
+      process.exitCode = 1;
+      return;
+    }
     logger.error("Unable to connect to the urBackend API.");
     process.exitCode = 1;
   }
@@ -1203,8 +1214,12 @@ async function generateCommand() {
   const schemas = getLocalSchemas();
   const outputPath = path5.join(process.cwd(), "urbackend.d.ts");
   if (schemas.length === 0) {
-    removeGeneratedFile(outputPath);
-    logger.error("No schemas found in .ub/schemas/. Run 'ub pull' first.");
+    if (hasSchemaFiles()) {
+      logger.error("Could not load any schema in .ub/schemas/. Fix the files or run 'ub pull'.");
+    } else {
+      removeGeneratedFile(outputPath);
+      logger.error("No schemas found in .ub/schemas/. Run 'ub pull' first.");
+    }
     process.exitCode = 1;
     return;
   }

@@ -73,6 +73,13 @@ export async function pullCommand(): Promise<void> {
       process.exitCode = 1;
       return;
     }
+    // Node sets `syscall` on filesystem errors; network errors arrive as APIError.
+    const fsError = error as NodeJS.ErrnoException;
+    if (fsError.syscall) {
+      logger.error(`Failed to update local schemas in .ub/schemas/: ${fsError.message}`);
+      process.exitCode = 1;
+      return;
+    }
     logger.error("Unable to connect to the urBackend API.");
     process.exitCode = 1;
   }

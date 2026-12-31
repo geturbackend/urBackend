@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { getLocalSchemas } from "../../core/workspace.js";
+import { getLocalSchemas, hasSchemaFiles } from "../../core/workspace.js";
 import { logger } from "../../core/logger.js";
 import type { CollectionField } from "../../types/project.js";
 
@@ -62,8 +62,14 @@ export async function generateCommand(): Promise<void> {
   const outputPath = path.join(process.cwd(), "urbackend.d.ts");
 
   if (schemas.length === 0) {
-    removeGeneratedFile(outputPath);
-    logger.error("No schemas found in .ub/schemas/. Run 'ub pull' first.");
+    // Files that exist but fail to load are not the same as having no schemas:
+    // keep the last good types so the user can repair the files and retry.
+    if (hasSchemaFiles()) {
+      logger.error("Could not load any schema in .ub/schemas/. Fix the files or run 'ub pull'.");
+    } else {
+      removeGeneratedFile(outputPath);
+      logger.error("No schemas found in .ub/schemas/. Run 'ub pull' first.");
+    }
     process.exitCode = 1;
     return;
   }

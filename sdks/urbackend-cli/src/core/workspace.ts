@@ -85,6 +85,13 @@ export function getLocalSchemas(): { name: string; schema: any }[] {
   return schemas;
 }
 
+export function hasSchemaFiles(): boolean {
+  const schemasDir = getSchemasDir();
+  if (!fs.existsSync(schemasDir)) return false;
+
+  return fs.readdirSync(schemasDir).some((file) => file.endsWith(".json"));
+}
+
 export function clearSchemaFiles(): void {
   const schemasDir = getSchemasDir();
   if (!fs.existsSync(schemasDir)) return;
